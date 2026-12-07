@@ -88,3 +88,13 @@
 @media(max-width:850px){.adm .ipz-profile-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.adm .ipz-profile-trigger b,.adm .ipz-profile-trigger small{max-width:105px}}
 @media(max-width:620px){.adm .ipz-profile-shell{padding:20px 13px;border-radius:20px}.adm .ipz-profile-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.adm .ipz-circle-profile{max-width:none;min-height:169px;padding:12px 6px}.adm .ipz-circle-avatar{width:70px;height:70px;font-size:23px}.adm .ipz-permissions-grid,.adm .ipz-manager-fields{grid-template-columns:1fr}.adm .ipz-selected-header{align-items:flex-start;flex-direction:column}.adm .ipz-profile-toolbar{flex-direction:column;align-items:stretch}.adm .ipz-bottom-action{justify-content:center}.adm .ipz-profile-trigger b,.adm .ipz-profile-trigger small{display:none}}
 @media(prefers-reduced-motion:reduce){.adm .ipz-circle-profile,.adm .ipz-manager-primary,.adm .ipz-manager-outline{transition:none}.adm .ipz-circle-profile:hover{transform:none}}
+
+/* V37: avatar compacto e criação de perfil com credenciais próprias. */
+.adm .ipz-profile-trigger.ipz-profile-initial-only{width:52px;height:52px;padding:4px;display:grid;place-items:center;border-radius:50%;background:transparent;flex:none}
+.adm .ipz-profile-trigger.ipz-profile-initial-only>i{width:44px;height:44px;font-size:17px;margin:0}
+.adm .ipz-profile-trigger.ipz-profile-initial-only:hover,.adm .ipz-profile-trigger.ipz-profile-initial-only:focus-visible{border-color:#CFF902;background:#f4f9df;outline:2px solid #CFF902;outline-offset:2px}
+.adm .ipz-panel-credentials{margin-top:16px;margin-bottom:10px}
+.adm .ipz-credential-wide{grid-column:1/-1}
+.adm .ipz-password-hint{margin:4px 0 18px;color:#53656a;font-size:12px;line-height:1.5}
+.adm .ipz-profile-dialog input:invalid:not(:placeholder-shown){border-color:#be5959}
+@media(max-width:620px){.adm .ipz-profile-trigger.ipz-profile-initial-only{width:48px;height:48px}}
