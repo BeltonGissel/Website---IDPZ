@@ -31,3 +31,14 @@ body.adm #adc .tw{overflow-x:auto;}
 /* Keep community action variants consistent despite the legacy selectors. */
 body.adm #adc #ipz-community-admin button:not(.danger):not([type=submit]):not(.ipz-com-btn):not(.is-selected):not(.active):not([aria-pressed=true]){background:#fff!important;color:#12212b!important;border:1px solid #dfe7e8!important;}
 body.adm #adc #ipz-community-admin button.danger,body.adm #adc button.ipz-delete-product{background:#fff0f0!important;color:#a32432!important;border:1px solid #efc7c7!important;}
+/* V48: native accessible dropdowns, aligned with the admin button system. */
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) select,body.adm #adc #ipz-community-admin select{
+ appearance:none!important;-webkit-appearance:none!important;min-height:40px!important;max-width:100%;padding:10px 38px 10px 16px!important;border:1px solid #dfe7e8!important;border-radius:999px!important;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2312212b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center / 16px!important;color:#12212b!important;font:inherit!important;font-size:.82rem!important;font-weight:700!important;cursor:pointer;box-shadow:none!important;color-scheme:light;
+}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) select:hover:not(:disabled){border-color:#a6c409!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) select:disabled{opacity:.5;cursor:not-allowed;}
+body.adm #adc .ipz-category-form{background:#fff;border:1px solid #dfe7e8;border-radius:20px;padding:16px;margin-bottom:16px;}
+body.adm #adc .ipz-category-form div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+body.adm #adc .ipz-category-form input{flex:1;min-width:180px;}
+body.adm #adc .ipz-category-form p{color:#a32432;margin-top:6px;}
+.ipz-color-options{display:flex;flex-wrap:wrap;gap:8px;}
