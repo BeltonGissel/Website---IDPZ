@@ -779,4 +779,3 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
 }
 boot().then(()=>http.createServer((req,res)=>Promise.resolve(handler(req,res)).catch(e=>{console.error('[API]',e.message);if(!res.headersSent)error(res,e.status||500,e.status?e.message:'Erro interno. Tenta novamente.');})).listen(PORT,'0.0.0.0',()=>console.log(`Indoor Padel Zone em http://localhost:${PORT}`)))
 .catch(e=>{console.error('Falha a ligar PostgreSQL:',e.message);process.exit(1);});
-
