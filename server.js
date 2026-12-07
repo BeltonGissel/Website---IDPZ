@@ -127,10 +127,10 @@ function publicProduct(item){
  return {...item,images:images.map((data,i)=>'/api/product-image/'+encodeURIComponent(item.id)+'/'+i+'?v='+crypto.createHash('sha256').update(data).digest('hex').slice(0,12))};
 }
 const recordTables={orders:'ipz_orders',bookings:'ipz_bookings',messages:'ipz_messages',products:'ipz_products'};
-async function snapshot(c){const q=await pool.query(`SELECT ${c==='products'?'id':'ref'} AS id, data FROM ${recordTables[c]} ORDER BY ${c==='products'?'id':'created_at DESC'} LIMIT 2000`);
+async function snapshot(c){const q=await pool.query(`SELECT ${c==='products'?'id':'ref'} AS id, data FROM ${recordTables[c]} ${c==='products'?"WHERE data->>'deleted' IS DISTINCT FROM 'true'":''} ORDER BY ${c==='products'?'id':'created_at DESC'} LIMIT 2000`);
  if(c==='products')return q.rows.map(x=>({id:x.id,data:publicProduct(x.data)}));
  return [{id:'local',data:{list:q.rows.map(x=>x.data)}}];}
-async function getDoc(c,id){if(c==='products'){let r=await pool.query('SELECT data FROM ipz_products WHERE id=$1',[id]);return r.rows[0]?publicProduct(r.rows[0].data):null;}
+async function getDoc(c,id){if(c==='products'){let r=await pool.query('SELECT data FROM ipz_products WHERE id=$1',[id]);return r.rows[0]&&!r.rows[0].data.deleted?publicProduct(r.rows[0].data):null;}
  if(id!=='local')return null;
  const docs=await snapshot(c);return docs[0].data;}
 async function tx(fn){const c=await pool.connect();try{await c.query('BEGIN');const out=await fn(c);await c.query('COMMIT');return out;}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}}
@@ -324,6 +324,7 @@ async function modifyRecord(c,payload,actor={email:'system',role:'system'}){retu
 });}
 async function saveProduct(id,v){if(!/^[a-zA-Z0-9_-]{2,60}$/.test(id))bad('ID inválido');
  const current=(await pool.query('SELECT data FROM ipz_products WHERE id=$1',[id])).rows[0]?.data;
+ if(current?.deleted)bad('Produto eliminado',409);
  if(!current&&v.custom!==true)bad('Produto inexistente');
  const n=cut(v.n||current?.n,150),p=Number(v.p),s=Number(v.s),c=Number(v.c??current?.c??0);
  if(!n||!Number.isFinite(p)||p<0||!Number.isInteger(s)||s<0||!Number.isInteger(c)||c<0||c>9)bad('Dados do produto inválidos');
@@ -345,7 +346,7 @@ async function saveProduct(id,v){if(!/^[a-zA-Z0-9_-]{2,60}$/.test(id))bad('ID in
  }
  if(!current&&images.length!==4)bad('Os produtos novos precisam de exactamente 4 imagens');
  const item={...(current||{}),custom:current?.custom||v.custom===true,n,p,s,c,pub:v.pub!==false,id,categoryVersion:2,t:current?.t||['racket','shoe','shirt','bag','bag','ball','grip','racket','racket','racket'][c],col:current?.col||'#1673B8',images};
- await pool.query('INSERT INTO ipz_products(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data',[id,JSON.stringify(item)]);}
+ await pool.query('INSERT INTO ipz_products(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE ipz_products.data->>\'deleted\' IS DISTINCT FROM \'true\'',[id,JSON.stringify(item)]);}
 
 
 // Relatórios são gerados sob pedido, na memória. Não se guardam XLSX no Render nem no Neon.
@@ -376,7 +377,7 @@ async function excelReport(res,start,until,filename,reportLabel){
   pool.query('SELECT data FROM ipz_orders WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at DESC',[start,until]),
   pool.query('SELECT data FROM ipz_bookings WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at DESC',[start,until]),
   pool.query('SELECT data FROM ipz_messages WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at DESC',[start,until]),
-  pool.query('SELECT data FROM ipz_products ORDER BY id'),
+  pool.query(`SELECT data FROM ipz_products WHERE data->>'deleted' IS DISTINCT FROM 'true' ORDER BY id`),
   pool.query('SELECT id,data FROM ipz_tournaments WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at DESC',[start,until]),
   pool.query('SELECT id,caption,created_at FROM ipz_gallery ORDER BY created_at DESC')
  ]);
@@ -646,6 +647,13 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   }
   const moveBooking=r.match(/^\/api\/admin\/calendar\/bookings\/(RES-[A-Za-z0-9]+)\/reschedule$/);
   if(moveBooking&&m==='PATCH'){if(!hasAccess(s,'bookings.edit')&&!hasAccess(s,'calendar.edit'))bad('Sem permissão para reagendar',403);return json(res,200,{ok:true,booking:await rescheduleBooking(moveBooking[1],await parse(req),s)});}
+  const removeProduct=r.match(/^\/api\/admin\/products\/([A-Za-z0-9_-]{2,60})$/);
+  if(removeProduct&&m==='DELETE'){
+   requireAccess(s,'products.edit');
+   const q=await pool.query(`UPDATE ipz_products SET data=data || '{"deleted":true,"pub":false}'::jsonb WHERE id=$1 AND data->>'deleted' IS DISTINCT FROM 'true' RETURNING id`,[removeProduct[1]]);
+   if(!q.rowCount)return error(res,404,'Produto não encontrado');
+   return json(res,200,{ok:true});
+  }
   if(r==='/api/admin/gallery'&&m==='POST'){
     requireAccess(s,'gallery.edit');const b=await parse(req,400000),id=ref('GAL');
     const caption=cut(b.caption,160);if(!caption)bad('Indica uma legenda');
@@ -752,7 +760,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
  }
  if(m!=='GET'&&m!=='HEAD')return error(res,405,'Método não permitido');
  const file=r==='/'?'index.html':decodeURIComponent(r.slice(1));
- if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
+ if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','admin-unified.css','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
  const abs=path.resolve(ROOT,file);fs.stat(abs,(e,info)=>{if(e||!info.isFile())return error(res,404,'Ficheiro não encontrado');
   res.writeHead(200,{'Content-Type':mime[path.extname(abs)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Cache-Control':/\.(?:html|js|css)$/.test(file)?'no-cache, must-revalidate':'public, max-age=600'});
   if(m==='HEAD')return res.end();fs.createReadStream(abs).pipe(res);
