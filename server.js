@@ -238,6 +238,7 @@ async function deleteCourtBlock(id,actor){
 async function rescheduleBooking(id,body,actor){
  const date=cut(body.date,10),court=cut(body.court,30),time=cut(body.time,5),endTime=cut(body.endTime,5),start=hoursValue(time),end=hoursValue(endTime);
  if(!validDay(date)||!courts.includes(court)||!/^\d\d:00$/.test(time)||!/^\d\d:00$/.test(endTime)||!validHours(start,end))bad('Dados de reagendamento inválidos');
+ if(!futureSlot(date,time))bad('Selecciona um horário futuro');
  return tx(async db=>{
   const initial=await db.query('SELECT booking_date::text AS date FROM ipz_bookings WHERE ref=$1',[id]);if(!initial.rows.length)bad('Reserva não encontrada',404);
   await lockBookingDates(db,[initial.rows[0].date,date]);
@@ -253,6 +254,7 @@ async function rescheduleBooking(id,body,actor){
   return {ref:id,...next};
  });
 }
+function futureSlot(date,time,now=Date.now()){return validDay(date)&&/^\d\d:00$/.test(time)&&Date.parse(date+"T"+time+":00+02:00")>now;}
 async function submitBooking(b){
  const requestId=cut(b.requestId,80);
  if(!/^[a-f0-9-]{36}$/i.test(requestId))bad('Identificador de reserva inválido');
@@ -260,6 +262,7 @@ async function submitBooking(b){
  const from=hoursValue(time),to=hoursValue(endTime),duration=(to-from)*60;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d\d:00$/.test(time)||!/^\d\d:00$/.test(endTime)||from<6||from>=23||to>23||to<=from||!name.includes(' ')||name.length<3||!/[\p{L}]/u.test(name)||!/^[\p{L}\p{N}/. -]{5,30}$/u.test(bi))bad('Data, horário, nome ou B.I. inválidos');
  if(!courts.includes(court))bad('Selecciona um dos quatro campos disponíveis.');
+ if(!futureSlot(date,time))bad('Selecciona um horário futuro');
  if(!phoneValid(phone))bad('Indica um contacto moçambicano válido.');
  const d=new Date(date+'T12:00:00Z'),today=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Maputo'});
  if(Number.isNaN(d.valueOf())||d.toISOString().slice(0,10)!==date||date<today)bad('Data inválida ou passada');
@@ -493,6 +496,27 @@ function cleanRanking(items, participants){
 }
 // Não existem integrações de gateway de pagamento nesta versão.
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon'};
+
+// V50: visão operacional exclusiva do proprietário. Não expõe B.I. nem dados ao público.
+async function operations(){
+ const [orders,bookings,products,audit]=await Promise.all([
+ pool.query('SELECT ref,data FROM ipz_orders ORDER BY created_at DESC LIMIT 2000'),
+ pool.query('SELECT ref,data FROM ipz_bookings ORDER BY created_at DESC LIMIT 2000'),
+ pool.query("SELECT id,data FROM ipz_products WHERE data->>'deleted' IS DISTINCT FROM 'true' ORDER BY id LIMIT 2000"),
+ pool.query('SELECT happened_at,actor_email,entity_type,entity_ref,previous_status,new_status FROM ipz_audit_log ORDER BY happened_at DESC LIMIT 300')]);
+ const records=[...orders.rows.map(x=>({kind:'orders',...x})),...bookings.rows.map(x=>({kind:'bookings',...x}))].map(({kind,ref,data:d})=>({kind,ref,name:d.cn||'',phone:d.cp||'',date:d.at||'',status:d.st,amount:Number(kind==='orders'?d.total:d.price)||0,received:Number(d.manualReceived)||0}));
+ const stock=products.rows.map(({id,data:d})=>({id,name:d.n,stock:Number(d.s)||0}));
+ return {records,stock,audit:audit.rows,limit:2000};
+}
+function validPayment(value,total){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=total&&Math.abs(value*100-Math.round(value*100))<0.000001;}
+async function manualPayment(b,actor){
+ if(!['orders','bookings'].includes(b.kind)||!/^\w+-[A-Za-z0-9]+$/.test(String(b.ref||'')))bad('Referência inválida');
+ return tx(async db=>{const table=recordTables[b.kind],q=await db.query(`SELECT data FROM ${table} WHERE ref=$1 FOR UPDATE`,[b.ref]);if(!q.rows.length)bad('Registo inexistente',404);
+ const d=q.rows[0].data,total=Number(b.kind==='orders'?d.total:d.price);if(!validPayment(b.received,total))bad('Valor recebido inválido');
+ const previous=Number(d.manualReceived)||0;await db.query(`UPDATE ${table} SET data=$2::jsonb WHERE ref=$1`,[b.ref,JSON.stringify({...d,manualReceived:b.received})]);
+ await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,previous_status,new_status) VALUES($1,$2,$3,$4,$5,$6)',[actor.email,actor.role,'manual-payment',b.ref,String(previous),String(b.received)]);return {ok:true};});
+}
+
 async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(r==='/keep-alive'&&(m==='GET'||m==='HEAD')){res.writeHead(204,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end();}
  if(r==='/health'&&m==='GET'){try{await pool.query('SELECT 1');return json(res,200,{ok:true,database:'connected'});}catch{return error(res,503,'Base de dados indisponível');}}
@@ -537,7 +561,8 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
    const ip=(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').toString().split(',')[0].trim(),prev=attempts.get(ip)||{n:0,until:0};
    if(prev.until>Date.now())return error(res,429,'Demasiadas tentativas. Tenta daqui a 15 minutos.');
    const b=await parse(req),email=cut(b.email,200).toLowerCase();
-   const predefined=passwords[email];
+   if(typeof b.password!=='string'||b.password.length>160)return error(res,400,'Credenciais inválidas');
+   const predefined=Object.hasOwn(passwords,email)?passwords[email]:null;
    const userResult=await pool.query('SELECT email,name,password_hash,panels,active FROM ipz_staff_users WHERE email=$1',[email]);
    const user=userResult.rows[0];
    const valid=!!(predefined?safeCompare(b.password||'',predefined.password):(user?.active&&user?.password_hash&&verifyPassword(b.password||'',user.password_hash)));
@@ -567,6 +592,8 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
    return json(res,201,{ok:true,item});
   }
   const s=await session(req);if(!s)return error(res,401,'Inicia sessão para aceder ao painel');
+  if(r==='/api/admin/operations'&&m==='GET'){requireAccess(s,'panels.manage');return json(res,200,await operations());}
+  if(r==='/api/admin/manual-payment'&&m==='POST'){requireAccess(s,'panels.manage');return json(res,200,await manualPayment(await parse(req),s));}
   // Troca de painel: apenas entre perfis atribuídos ao próprio utilizador.
   if(r==='/api/admin/switch-panel'&&m==='POST'){
    const b=await parse(req),id=cut(b.panelId,80);
@@ -771,7 +798,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
  }
  if(m!=='GET'&&m!=='HEAD')return error(res,405,'Método não permitido');
  const file=r==='/'?'index.html':decodeURIComponent(r.slice(1));
- if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','admin-unified.css','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
+ if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','admin-unified.css','operations-v50.js','operations-v50.css','politicas.html','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
  const abs=path.resolve(ROOT,file);fs.stat(abs,(e,info)=>{if(e||!info.isFile())return error(res,404,'Ficheiro não encontrado');
   res.writeHead(200,{'Content-Type':mime[path.extname(abs)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY',...(file==='admin.html'?{'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store'}:{}),'Cache-Control':file==='admin.html'?'no-store':/\.(?:html|js|css)$/.test(file)?'no-cache, must-revalidate':'public, max-age=600'});
   if(m==='HEAD')return res.end();fs.createReadStream(abs).pipe(res);
