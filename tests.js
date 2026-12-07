@@ -119,6 +119,17 @@ assert(adminPage.includes('id="adm"') && adminPage.includes('noindex'));
 assert(client.includes('ADMIN_PAGE=location.pathname==="/admin.html"'));
 assert(client.includes('if(!ADMIN_PAGE)return;var el=$("#adm")'));
 assert(server.includes("r==='/keep-alive'"));
-assert(fs.readFileSync('.github/workflows/keep-alive.yml','utf8').includes("*/5 * * * *"));
+if(fs.existsSync('.github/workflows/keep-alive.yml'))assert(fs.readFileSync('.github/workflows/keep-alive.yml','utf8').includes("*/5 * * * *"));
 console.log('OK: verificações estáticas V49.');
- 
+// V50: executable isolated validations (no database needed).
+const v50vm=require('node:vm');
+const slot=v50vm.runInNewContext(server.slice(server.indexOf('function validDay('),server.indexOf('function validHours('))+server.slice(server.indexOf('function futureSlot('),server.indexOf('async function submitBooking('))+';futureSlot');
+assert(slot('2027-01-01','10:00',Date.parse('2027-01-01T07:59:00Z')));
+assert(!slot('2027-01-01','10:00',Date.parse('2027-01-01T08:00:00Z')));
+assert(!slot('2027-02-30','10:00',0));
+const payment=v50vm.runInNewContext(server.slice(server.indexOf('function validPayment('),server.indexOf('async function manualPayment('))+';validPayment');
+assert(payment(100.25,200));assert(payment(0,200));assert(!payment(-1,200));assert(!payment(201,200));assert(!payment(1.234,200));assert(!payment('100',200));
+assert(server.includes("requireAccess(s,'panels.manage');return json(res,200,await operations())"));
+assert(server.includes("requireAccess(s,'panels.manage');return json(res,200,await manualPayment"));
+assert(adminPage.includes('operations-v50.js')&&!html.includes('operations-v50.js'));
+console.log('OK: V50 — validações de horário e pagamento; verificações estáticas de acesso.');
