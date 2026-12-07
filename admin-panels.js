@@ -1,75 +1,100 @@
-/* Indoor Padel Zone V36 — selector visual de perfis e gestão de permissões.
-   Usa exclusivamente os endpoints autenticados de V35; sem credenciais no cliente. */
-(function () {
-  'use strict';
-  const ROOT_ID='ipz-panel-manager';
-  const GROUPS=[
-    ['Painel geral',[['dashboard.view','Consultar painel e indicadores']]],
-    ['Compras',[['orders.view','Consultar compras'],['orders.edit','Gerir compras e estados']]],
-    ['Reservas',[['bookings.view','Consultar reservas'],['bookings.edit','Confirmar, cancelar e reagendar']]],
-    ['Calendário',[['calendar.view','Consultar a agenda'],['calendar.edit','Alterar reservas'],['calendar.blocks','Criar e remover bloqueios']]],
-    ['Produtos',[['products.view','Consultar produtos'],['products.edit','Criar e editar produtos']]],
-    ['Galeria',[['gallery.view','Consultar galeria'],['gallery.edit','Adicionar e apagar fotografias']]],
-    ['Torneios',[['tournaments.view','Consultar torneios'],['tournaments.edit','Gerir torneios e resultados']]],
-    ['Mensagens',[['messages.view','Ler mensagens'],['messages.edit','Marcar mensagens como lidas']]],
-    ['Relatórios',[['reports.view','Consultar e exportar relatórios']]]
-  ];
-  const ICONS=['layout-dashboard','calendar-days','shopping-bag','users','shield-check','clipboard-list'];
-  let panels=[],users=[],tab='panels',selected='',editMode=false,modal='',busy=false,notice='';
-  const $=(selector,root=document)=>root.querySelector(selector);
-  const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const root=()=>document.getElementById(ROOT_ID);
-  const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x.charAt(0)).join('').toLocaleUpperCase('pt-PT');
-  async function api(url,opts){const response=await fetch(url,{credentials:'same-origin',...opts});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível concluir a operação');return data;}
-  const jsonOpts=(method,payload)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  const chosen=(form,name)=>Array.from(form.querySelectorAll(`input[name="${name}"]:checked`)).map(x=>x.value);
-  const selectedPanel=()=>panels.find(p=>p.id===selected);
-  const selectedUser=()=>users.find(u=>u.email===selected);
-  function permEditor(current=[]){return GROUPS.map(([label,items])=>`<fieldset class="ipz-permissions"><legend>${esc(label)}</legend>${items.map(([key,title])=>`<label class="ipz-panel-check"><input type="checkbox" name="permission" value="${esc(key)}" ${current.includes(key)?'checked':''}><span>${esc(title)}</span></label>`).join('')}</fieldset>`).join('');}
-  function panelsChecks(selectedIds=[]){return panels.map(p=>`<label class="ipz-panel-check ipz-panel-chip"><input type="checkbox" name="panel" value="${esc(p.id)}" ${selectedIds.includes(p.id)?'checked':''}><span>${esc(p.name)}</span></label>`).join('');}
-  const tinyIcon=(name)=>({panel:'◈',user:'●'}[name]||'●');
-  function avatarItem(item,index){const isPanel=tab==='panels';const id=isPanel?item.id:item.email;const active=id===selected;const label=isPanel?item.name:item.name;
-   const desc=isPanel?((item.permissions||[]).length+' permissões'):(item.email==='geral@idpz.com'?'Recepção':item.active?'Conta activa':'Conta desactivada');
-   return `<button type="button" class="ipz-circle-profile${active?' is-selected':''}" data-select-profile="${esc(id)}" aria-pressed="${active}" aria-label="${esc(label)}: ${esc(desc)}"><span class="ipz-circle-avatar ipz-tone-${index%5}" aria-hidden="true"><span>${isPanel?(item.id==='panel_admin'?'A':item.id==='panel_reception'?'R':initials(label)):initials(label)}</span></span><span class="ipz-circle-name">${esc(label)}</span><small>${esc(desc)}</small>${editMode?'<span class="ipz-circle-pencil" aria-hidden="true">✎</span>':''}</button>`;
-  }
-  function details(){const isPanel=tab==='panels',item=isPanel?selectedPanel():selectedUser();if(!item)return `<div class="ipz-profile-empty"><span aria-hidden="true">↗</span>Selecciona um perfil para consultar os seus acessos.</div>`;
-   if(isPanel){const linked=users.filter(u=>(u.panels||[]).includes(item.id));return `<div class="ipz-selected-header"><div><span class="ipz-eyebrow">PAINEL SELECCIONADO</span><h3>${esc(item.name)}</h3><p>${item.protected?'Perfil base protegido':'Perfil personalizado'} · ${(item.permissions||[]).length} permissões</p></div>${!item.protected?'<span class="ipz-access-pill">Personalizado</span>':'<span class="ipz-access-pill">Protegido</span>'}</div><div class="ipz-permission-tags">${(item.permissions||[]).length?(item.permissions||[]).map(v=>`<span>${esc(GROUPS.flatMap(g=>g[1]).find(q=>q[0]===v)?.[1]||v)}</span>`).join(''):'<span>Sem permissões</span>'}</div><p class="ipz-linked-people"><strong>${linked.length}</strong> colaborador(es) associado(s)</p>${editMode&&!item.protected?`<div class="ipz-detail-actions"><button class="ipz-manager-primary" data-open-modal="edit-panel" type="button">Editar permissões</button><button class="ipz-manager-danger" data-delete-panel="${esc(item.id)}" type="button">Apagar painel</button></div>`:''}`;}
-   return `<div class="ipz-selected-header"><div><span class="ipz-eyebrow">UTILIZADOR SELECCIONADO</span><h3>${esc(item.name)}</h3><p>${esc(item.email)}</p></div><span class="ipz-access-pill">${item.active?'Activo':'Inactivo'}</span></div><div class="ipz-permission-tags">${(item.panels||[]).map(id=>`<span>${esc(panels.find(x=>x.id===id)?.name||id)}</span>`).join('')||'<span>Sem painéis atribuídos</span>'}</div>${editMode?`<div class="ipz-detail-actions"><button class="ipz-manager-primary" data-open-modal="edit-user" type="button">Editar acessos</button>${item.email!=='geral@idpz.com'?`<button class="ipz-manager-danger" data-delete-staff="${esc(item.email)}" type="button">Apagar utilizador</button>`:''}</div>`:''}`;
-  }
-  function formModal(){if(!modal)return '';
-   const isPanel=modal==='create-panel'||modal==='edit-panel';const editing=modal.startsWith('edit-');const entity=isPanel?(editing?selectedPanel():null):(editing?selectedUser():null);
-   if(editing&&!entity)return '';
-   const title=({ 'create-panel':'Adicionar painel','create-user':'Adicionar colaborador','edit-panel':'Editar painel','edit-user':'Editar utilizador'})[modal];
-   const form=isPanel?`<label class="ipz-manager-field">Nome do painel<input name="name" maxlength="65" required autocomplete="off" value="${esc(entity?.name||'')}" placeholder="Ex.: Gestão da Loja"></label>${editing?'':`<div class="ipz-manager-fields ipz-panel-credentials"><label class="ipz-manager-field">Nome de utilizador<input name="username" required minlength="2" maxlength="80" autocomplete="off" placeholder="Ex.: Sara Silva"></label><label class="ipz-manager-field">Email de acesso<input name="email" type="email" required maxlength="200" autocomplete="off" placeholder="utilizador@empresa.com"></label><label class="ipz-manager-field ipz-credential-wide">Criar palavra-passe<input name="password" type="password" required minlength="8" maxlength="160" pattern="(?=.*[A-Z])(?=.*[0-9]).{8,}" title="Mínimo de 8 caracteres, uma letra maiúscula e um número" autocomplete="new-password" placeholder="Mínimo 8 caracteres, uma maiúscula e um número"></label></div><p class="ipz-password-hint">O utilizador poderá iniciar sessão com este email e palavra-passe. Exemplo: Indoor2026</p>`}<p class="ipz-dialog-instruction">Escolhe o que os utilizadores deste painel podem visualizar e gerir.</p><div class="ipz-permissions-grid">${permEditor(entity?.permissions||[])}</div>`:`<div class="ipz-manager-fields"><label class="ipz-manager-field">Nome<input name="name" required maxlength="80" value="${esc(entity?.name||'')}" autocomplete="off" placeholder="Nome do colaborador"></label>${editing?'':`<label class="ipz-manager-field">Email<input name="email" required type="email" autocomplete="off" placeholder="colaborador@idpz.com"></label>`}<label class="ipz-manager-field">${editing?'Nova palavra-passe (opcional)':'Palavra-passe temporária'}<input name="password" type="password" ${editing?'':'required'} minlength="8" maxlength="160" pattern="(?=.*[A-Z])(?=.*[0-9]).{8,}" title="Mínimo 8 caracteres, uma maiúscula e um número" autocomplete="new-password" placeholder="8 caracteres, uma maiúscula e um número"></label></div><p class="ipz-dialog-instruction">Painéis atribuídos ao colaborador</p><div class="ipz-panel-checks">${panelsChecks(entity?.panels||[])}</div>${editing?`<label class="ipz-panel-check"><input type="checkbox" name="active" ${entity.active?'checked':''} ${entity.email==='geral@idpz.com'?'disabled':''}>Conta activa</label>`:''}`;
-   return `<div class="ipz-modal-backdrop" data-modal-backdrop><section class="ipz-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="ipz-dialog-title"><div class="ipz-profile-dialog-head"><div><span class="ipz-eyebrow">INDOOR PADEL ZONE · PERFIS</span><h2 id="ipz-dialog-title">${title}</h2></div><button class="ipz-dialog-close" type="button" data-close-modal aria-label="Fechar">×</button></div><form id="ipz-profile-form" data-modal-type="${modal}">${form}<p class="ipz-form-status" role="status" aria-live="polite"></p><div class="ipz-manager-actions"><button type="button" class="ipz-manager-outline" data-close-modal>Cancelar</button><button type="submit" class="ipz-manager-primary">${editing?'Guardar alterações':'Adicionar perfil'}</button></div></form></section></div>`;
-  }
-  function render(){const el=root();if(!el)return;const list=tab==='panels'?panels:users;if(!list.some(i=>(tab==='panels'?i.id:i.email)===selected))selected=list[0]?(tab==='panels'?list[0].id:list[0].email):'';
-   el.innerHTML=`<div class="ipz-manager ipz-profile-selector"><header class="ipz-manager-head"><span class="ipz-eyebrow">INDOOR PADEL ZONE · ADMINISTRAÇÃO</span><h1>Gerir painéis</h1><p>Organiza os painéis e define quem pode aceder a cada funcionalidade.</p></header><div class="ipz-profile-shell"><div class="ipz-profile-shell-top"><span class="ipz-profile-symbol" aria-hidden="true">◉</span><div class="ipz-shell-caption">Quem vai gerir a Indoor Padel Zone?</div><div class="ipz-selector-tabs" role="group" aria-label="Tipo de perfil"><button type="button" data-profile-tab="panels" class="${tab==='panels'?'active':''}" aria-pressed="${tab==='panels'}">Painéis</button><button type="button" data-profile-tab="users" class="${tab==='users'?'active':''}" aria-pressed="${tab==='users'}">Colaboradores</button></div></div><div class="ipz-profile-grid">${list.map(avatarItem).join('')}${!list.length?'<p class="ipz-profile-noitems">Ainda não existem perfis nesta categoria.</p>':''}</div><section class="ipz-selected-profile" aria-live="polite">${details()}</section><div class="ipz-profile-toolbar"><button class="ipz-manager-outline ipz-bottom-action" type="button" data-open-modal="${tab==='panels'?'create-panel':'create-user'}"><span class="ipz-bottom-action-icon" aria-hidden="true">＋</span>Adicionar Perfil</button><button class="ipz-manager-primary ipz-bottom-action${editMode?' is-active':''}" type="button" data-edit-toggle aria-pressed="${editMode}"><span class="ipz-bottom-action-icon" aria-hidden="true">✎</span>${editMode?'Concluir edição':'Editar Perfil'}</button></div></div>${notice?`<p class="ipz-manager-feedback" role="status">${esc(notice)}</p>`:''}</div>${formModal()}`;
-   if(modal){const input=$('.ipz-profile-dialog input:not([type=checkbox])',el);if(input)input.focus({preventScroll:true});}
-  }
-  async function load(){const el=root();if(!el)return;el.innerHTML='<div class="ipz-manager-loading" role="status">A carregar perfis e permissões…</div>';try{const data=await api('/api/admin/panels');panels=data.panels||[];users=data.users||[];render();}catch(e){el.innerHTML=`<div class="ipz-manager-card" role="alert">${esc(e.message)}</div>`;}}
-  async function act(form,fn){if(busy)return;busy=true;const btn=form?.querySelector('[type=submit]');if(btn)btn.disabled=true;try{await fn();modal='';notice='Alterações guardadas com sucesso.';await load();}catch(e){const target=form?.querySelector('[role=status]');if(target)target.textContent=e.message;else {notice=e.message;render();}}finally{busy=false;if(btn)btn.disabled=false;}}
-  document.addEventListener('submit',e=>{const form=e.target;if(form.id!=='ipz-profile-form'||!root())return;e.preventDefault();const kind=form.dataset.modalType;const name=form.elements.namedItem('name').value;
-   if(kind==='create-panel'||kind==='create-user'||kind==='edit-user'){
-    const password=form.elements.namedItem('password')?.value||'';
-    if((kind!=='edit-user'||password)&&(!/^(?=.*[A-Z])(?=.*[0-9]).{8,160}$/.test(password))){
-     form.querySelector('.ipz-form-status').textContent='A palavra-passe precisa de pelo menos 8 caracteres, uma maiúscula e um número.';return;
-    }
-   }
-   if(kind==='create-panel')act(form,()=>api('/api/admin/panels',jsonOpts('POST',{name,username:form.elements.namedItem('username').value,email:form.elements.namedItem('email').value,password:form.elements.namedItem('password').value,permissions:chosen(form,'permission')})));
-   if(kind==='edit-panel')act(form,()=>api('/api/admin/panels/'+encodeURIComponent(selected),jsonOpts('PATCH',{name,permissions:chosen(form,'permission')})));
-   if(kind==='create-user')act(form,()=>api('/api/admin/staff',jsonOpts('POST',{name,email:form.elements.namedItem('email').value,password:form.elements.namedItem('password').value,panels:chosen(form,'panel')})));
-   if(kind==='edit-user')act(form,()=>api('/api/admin/staff/'+encodeURIComponent(selected),jsonOpts('PATCH',{name,panels:chosen(form,'panel'),active:form.elements.namedItem('active').disabled||form.elements.namedItem('active').checked,password:form.elements.namedItem('password').value})));
-  });
-  document.addEventListener('click',e=>{const el=root();if(!el)return;
-   const tabBtn=e.target.closest('[data-profile-tab]');if(tabBtn){tab=tabBtn.dataset.profileTab;selected='';modal='';editMode=false;notice='';render();return;}
-   const select=e.target.closest('[data-select-profile]');if(select){selected=select.dataset.selectProfile;modal='';render();return;}
-   const toggle=e.target.closest('[data-edit-toggle]');if(toggle){editMode=!editMode;render();return;}
-   const open=e.target.closest('[data-open-modal]');if(open){modal=open.dataset.openModal;render();return;}
-   if(e.target.closest('[data-close-modal]')||e.target.matches('[data-modal-backdrop]')){modal='';render();return;}
-   const del=e.target.closest('[data-delete-panel]');if(del){if(!confirm('Apagar este painel personalizado? As atribuições associadas serão removidas.'))return;act(null,()=>api('/api/admin/panels/'+encodeURIComponent(del.dataset.deletePanel),{method:'DELETE'}));return;}
-   const staff=e.target.closest('[data-delete-staff]');if(staff){if(!confirm('Eliminar este utilizador e terminar as suas sessões?'))return;act(null,()=>api('/api/admin/staff/'+encodeURIComponent(staff.dataset.deleteStaff),{method:'DELETE'}));}
-  });
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal&&root()){modal='';render();}});
-  window.IPZPanelManager={render:load};
-})();
+/* V36 · Gestão de perfis — disposição inspirada num selector de perfis,
+   adaptada à identidade Indoor Padel Zone. Apenas dentro do Admin. */
+.adm .ipz-user-wrap {position:relative;z-index:30}
+.adm .ipz-profile-trigger{display:flex;align-items:center;gap:12px;background:transparent;cursor:pointer;border:1px solid transparent;border-radius:18px;padding:9px 12px;font:inherit;color:#10232b;text-align:left}
+.adm .ipz-profile-trigger:hover,.adm .ipz-profile-trigger:focus-visible{background:#e9eeee;border-color:#c5d3d4;outline:none}
+.adm .ipz-profile-trigger>i{width:42px;height:42px;flex:none;border-radius:50%;background:#cff902;display:grid;place-items:center;font-style:normal;font-weight:800;color:#10232b}
+.adm .ipz-profile-trigger b{font-size:13px;display:block;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.adm .ipz-profile-trigger small{font-size:11px;display:block;color:#64717a;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.adm .ipz-profile-popover{position:absolute;z-index:90;right:0;top:calc(100% + 10px);min-width:245px;background:#fff;border:1px solid #d8e2e3;border-radius:18px;box-shadow:0 22px 58px #10232b27;padding:10px}
+.adm .ipz-profile-popover[hidden]{display:none}
+.adm .ipz-profile-label{font-size:11px;text-transform:uppercase;letter-spacing:.055em;padding:10px 12px 5px;color:#667781;font-weight:800}
+.adm .ipz-profile-item{box-sizing:border-box;display:block;width:100%;border:0;background:none;color:#10232b;text-align:left;border-radius:11px;padding:12px;font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
+.adm .ipz-profile-item:hover,.adm .ipz-profile-item:focus-visible{background:#f3f8e5;outline:none}
+.adm .ipz-profile-item.active{background:#cff902;font-weight:800}
+.adm .ipz-profile-exit{margin-top:8px;border-top:1px solid #edf0f0;color:#7a3434}
+.adm .ipz-manager{--ipz-lime:#cff902;--ipz-ink:#10232b;--ipz-muted:#697981;--ipz-border:#dce5e6;color:var(--ipz-ink);width:100%;max-width:1260px;box-sizing:border-box}
+.adm .ipz-manager *{box-sizing:border-box}
+.adm .ipz-manager-head{margin:0 0 25px}
+.adm .ipz-eyebrow{color:#708007;font-size:11px;font-weight:850;letter-spacing:.13em}
+.adm .ipz-manager-head h1{font-size:clamp(28px,3.4vw,44px);letter-spacing:-.048em;line-height:1.14;margin:10px 0 6px;color:var(--ipz-ink)}
+.adm .ipz-manager-head p{color:var(--ipz-muted);font-size:14px;margin:0}
+.adm .ipz-profile-shell{background:#fff;border:1px solid #e4eaeb;box-shadow:0 15px 60px #142c3010;border-radius:30px;padding:clamp(22px,3.5vw,44px);min-height:620px}
+.adm .ipz-profile-shell-top{text-align:center;display:flex;align-items:center;flex-direction:column;gap:9px}
+.adm .ipz-profile-symbol{display:grid;place-items:center;width:54px;height:54px;border-radius:18px;background:#cff902;color:#10232b;font-size:27px;font-weight:800}
+.adm .ipz-shell-caption{font-size:clamp(19px,2vw,27px);font-weight:750;letter-spacing:-.04em;margin:5px 0 6px}
+.adm .ipz-selector-tabs{display:inline-flex;align-items:center;gap:5px;padding:5px;background:#f2f5f5;border-radius:100px;border:1px solid #e5ecec}
+.adm .ipz-selector-tabs button{border:0;border-radius:100px;padding:9px 19px;color:#53656e;background:transparent;cursor:pointer;font:inherit;font-size:13px;font-weight:750;transition:.2s}
+.adm .ipz-selector-tabs button.active{background:#cff902;color:#10232b;box-shadow:0 2px 8px #bccd2a33}
+.adm .ipz-profile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));max-width:880px;margin:34px auto 22px;gap:14px;justify-items:center;align-items:start}
+.adm .ipz-circle-profile{position:relative;width:100%;max-width:185px;min-height:185px;padding:15px 10px 12px;display:flex;flex-direction:column;align-items:center;gap:8px;background:#f8faf9;border:1px solid #e4ebeb;border-radius:21px;cursor:pointer;color:#10232b;font:inherit;transition:transform .23s ease,background .23s ease,box-shadow .23s ease,border-color .23s ease;text-align:center}
+.adm .ipz-circle-profile:hover,.adm .ipz-circle-profile:focus-visible{background:#f2f8de;border-color:#b7d445;transform:translateY(-4px);box-shadow:0 8px 20px #112a2d15;outline:0}
+.adm .ipz-circle-profile.is-selected{border:2px solid #b6dd00;background:#f8fde8;box-shadow:0 0 0 3px #cff90220}
+.adm .ipz-circle-avatar{position:relative;display:grid;place-items:center;flex:none;width:83px;height:83px;aspect-ratio:1;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #d5dfdf,0 5px 15px #0e28241e;color:#132a2f;background:#dceee6;font-weight:850;font-size:27px;letter-spacing:-.04em}
+.adm .ipz-tone-0{background:linear-gradient(135deg,#cdf900,#a4d107)}
+.adm .ipz-tone-1{background:linear-gradient(135deg,#c9eae2,#95cbbe)}
+.adm .ipz-tone-2{background:linear-gradient(135deg,#e9e5fb,#b9b0dc)}
+.adm .ipz-tone-3{background:linear-gradient(135deg,#fdecc6,#dfcc99)}
+.adm .ipz-tone-4{background:linear-gradient(135deg,#d6e3f6,#adc8ea)}
+.adm .ipz-circle-profile.is-selected .ipz-circle-avatar{box-shadow:0 0 0 3px #cff902,0 7px 17px #142f2822}
+.adm .ipz-circle-name{font-size:14px;font-weight:800;line-height:1.23;overflow-wrap:anywhere;max-width:165px}
+.adm .ipz-circle-profile small{color:#697b80;font-size:11px;line-height:1.35;max-width:165px}
+.adm .ipz-circle-pencil{position:absolute;top:11px;right:12px;color:#6c7b42;font-size:15px}
+.adm .ipz-profile-noitems{color:#65777c;grid-column:1/-1}
+.adm .ipz-selected-profile{margin:20px auto 26px;max-width:880px;padding:22px;border:1px solid #e1e8e9;border-radius:22px;background:#fafcfb;min-height:128px}
+.adm .ipz-selected-header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.adm .ipz-selected-header h3{font-size:21px;letter-spacing:-.03em;margin:5px 0 2px;color:#10232b}
+.adm .ipz-selected-header p{margin:0;color:#697981;font-size:13px;overflow-wrap:anywhere}
+.adm .ipz-access-pill{border-radius:100px;padding:7px 11px;background:#edf4d8;color:#53600d;font-size:11px;font-weight:800;white-space:nowrap}
+.adm .ipz-permission-tags{display:flex;flex-wrap:wrap;gap:7px;margin:15px 0 0}
+.adm .ipz-permission-tags span{background:#edf2f2;color:#40525c;border-radius:100px;padding:7px 10px;font-size:11px;font-weight:650}
+.adm .ipz-linked-people{font-size:13px;color:#566a74;margin:15px 0 0}
+.adm .ipz-detail-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:19px}
+.adm .ipz-profile-empty{color:#687981;text-align:center;padding:30px 8px;font-size:14px}
+.adm .ipz-profile-empty span{display:block;font-size:28px;margin-bottom:10px}
+.adm .ipz-profile-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-top:1px solid #e6ecec;padding-top:25px}
+.adm .ipz-manager-primary,.adm .ipz-manager-outline,.adm .ipz-manager-danger{font:inherit;font-size:13px;font-weight:800;cursor:pointer;min-height:45px;padding:11px 20px;border-radius:100px;transition:transform .2s,background .2s}
+.adm .ipz-manager-primary{color:#10232b;background:#cff902;border:1px solid #cff902}
+.adm .ipz-manager-primary:hover,.adm .ipz-manager-primary:focus-visible{background:#bcea00;transform:translateY(-1px)}
+.adm .ipz-manager-outline{color:#10232b;background:white;border:1px solid #b8cbd0}
+.adm .ipz-manager-outline:hover,.adm .ipz-manager-outline:focus-visible{border-color:#9cbd00;background:#f8fde8}
+.adm .ipz-manager-danger{color:#9d3131;background:#fff;border:1px solid #efcbcb}
+.adm .ipz-manager-danger:hover{background:#fff2f2}
+.adm .ipz-manager-primary:disabled{opacity:.55;cursor:wait}
+.adm .ipz-bottom-action{display:inline-flex;align-items:center;gap:10px}
+.adm .ipz-bottom-action-icon{font-size:18px;line-height:1}
+.adm .ipz-bottom-action.is-active{background:#b8e500}
+.adm .ipz-manager-feedback{margin:12px 2px;color:#526f16;font-size:13px}
+.adm .ipz-manager-loading{padding:32px;color:#697981}
+.adm .ipz-modal-backdrop{position:fixed;inset:0;z-index:400;display:grid;place-items:center;padding:20px;background:#071216a8;backdrop-filter:blur(6px)}
+.adm .ipz-profile-dialog{width:min(840px,100%);max-height:min(90vh,850px);overflow-y:auto;overscroll-behavior:contain;border:1px solid #dfe9e9;border-radius:24px;background:#fff;color:#10232b;box-shadow:0 25px 90px #05161988;padding:clamp(20px,3vw,32px)}
+.adm .ipz-profile-dialog-head{display:flex;justify-content:space-between;align-items:start;gap:15px;margin-bottom:20px}
+.adm .ipz-profile-dialog-head h2{font-size:26px;letter-spacing:-.035em;margin:8px 0 0}
+.adm .ipz-dialog-close{background:#eff3f3;border:0;color:#10232b;border-radius:100%;width:36px;height:36px;font-size:24px;line-height:1;cursor:pointer}
+.adm .ipz-dialog-instruction{font-size:13px;color:#5b6c76;margin:18px 0 8px}
+.adm .ipz-manager-field{display:flex;flex-direction:column;gap:7px;font-size:13px;font-weight:750;color:#344952;margin:10px 0}
+.adm .ipz-manager-field input{font:inherit;min-height:47px;width:100%;background:#fff;color:#10232b;border:1px solid #d0dee0;border-radius:13px;padding:12px 14px;outline-offset:2px}
+.adm .ipz-manager-field input:focus-visible{outline:2px solid #cff902;border-color:#b5da00}
+.adm .ipz-manager-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.adm .ipz-permissions-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:10px 0 23px}
+.adm .ipz-permissions{min-width:0;background:#fafcfa;border:1px solid #e0e8e8;border-radius:15px;padding:13px}
+.adm .ipz-permissions legend{font-size:12px;font-weight:850;padding:0 6px}
+.adm .ipz-panel-check{display:flex;align-items:center;gap:9px;margin:9px 0;cursor:pointer;font-size:12px;color:#364b55}
+.adm .ipz-panel-check input{appearance:auto;accent-color:#b9e800;flex:none;width:17px;height:17px}
+.adm .ipz-panel-checks{display:flex;flex-wrap:wrap;gap:8px 15px;background:#f4f7f7;border-radius:15px;padding:14px}
+.adm .ipz-form-status{color:#a33c3c;font-size:13px;min-height:15px}
+.adm .ipz-manager-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:15px}
+.adm .ipz-manager [hidden],.adm .ipz-modal-backdrop[hidden]{display:none!important}
+@media(max-width:850px){.adm .ipz-profile-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.adm .ipz-profile-trigger b,.adm .ipz-profile-trigger small{max-width:105px}}
+@media(max-width:620px){.adm .ipz-profile-shell{padding:20px 13px;border-radius:20px}.adm .ipz-profile-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.adm .ipz-circle-profile{max-width:none;min-height:169px;padding:12px 6px}.adm .ipz-circle-avatar{width:70px;height:70px;font-size:23px}.adm .ipz-permissions-grid,.adm .ipz-manager-fields{grid-template-columns:1fr}.adm .ipz-selected-header{align-items:flex-start;flex-direction:column}.adm .ipz-profile-toolbar{flex-direction:column;align-items:stretch}.adm .ipz-bottom-action{justify-content:center}.adm .ipz-profile-trigger b,.adm .ipz-profile-trigger small{display:none}}
+@media(prefers-reduced-motion:reduce){.adm .ipz-circle-profile,.adm .ipz-manager-primary,.adm .ipz-manager-outline{transition:none}.adm .ipz-circle-profile:hover{transform:none}}
+
+/* V37: avatar compacto e criação de perfil com credenciais próprias. */
+.adm .ipz-profile-trigger.ipz-profile-initial-only{width:52px;height:52px;padding:4px;display:grid;place-items:center;border-radius:50%;background:transparent;flex:none}
+.adm .ipz-profile-trigger.ipz-profile-initial-only>i{width:44px;height:44px;font-size:17px;margin:0}
+.adm .ipz-profile-trigger.ipz-profile-initial-only:hover,.adm .ipz-profile-trigger.ipz-profile-initial-only:focus-visible{border-color:#CFF902;background:#f4f9df;outline:2px solid #CFF902;outline-offset:2px}
+.adm .ipz-panel-credentials{margin-top:16px;margin-bottom:10px}
+.adm .ipz-credential-wide{grid-column:1/-1}
+.adm .ipz-password-hint{margin:4px 0 18px;color:#53656a;font-size:12px;line-height:1.5}
+.adm .ipz-profile-dialog input:invalid:not(:placeholder-shown){border-color:#be5959}
+@media(max-width:620px){.adm .ipz-profile-trigger.ipz-profile-initial-only{width:48px;height:48px}}
