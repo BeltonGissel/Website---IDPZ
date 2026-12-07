@@ -1,97 +1,139 @@
-/* Comunidade — galerias e torneios, modo de sistema e painel existente preservados */
-.ipz-com-page{padding:145px max(22px,calc((100vw - 1160px)/2)) 90px;min-height:75vh;color:var(--ink,#12222b)}
-.ipz-com-head{display:flex;gap:20px;align-items:end;justify-content:space-between;flex-wrap:wrap;margin-bottom:30px}
-.ipz-com-head h1{font-size:clamp(2.3rem,6.5vw,6rem);line-height:.96;letter-spacing:-.065em;margin:14px 0}
-.ipz-com-head p{max-width:590px;opacity:.72}.ipz-com-eyebrow{text-transform:uppercase;letter-spacing:.2em;font-size:.76rem;font-weight:750}
-.ipz-com-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.ipz-com-card{border:1px solid color-mix(in srgb,currentColor 15%,transparent);border-radius:24px;overflow:hidden;background:color-mix(in srgb,var(--bg,#fff) 88%,transparent);box-shadow:0 14px 42px rgba(0,0,0,.05)}
-.ipz-com-card img{width:100%;height:270px;object-fit:cover;display:block}.ipz-com-card .ipz-pad{padding:22px}.ipz-com-card h3{font-size:1.28rem;line-height:1.12;margin:6px 0 13px}
-.ipz-com-card p{font-size:.89rem;opacity:.77}.ipz-com-meta{font-size:.73rem;text-transform:uppercase;font-weight:800;letter-spacing:.09em;opacity:.65}
-.ipz-com-btn{background:#cff902;border:0;color:#132023;border-radius:50px;display:inline-block;padding:13px 22px;cursor:pointer;font-weight:800;text-decoration:none}.ipz-com-btn.secondary{border:1px solid currentColor;background:transparent;color:inherit}
-.ipz-com-form{padding:22px;border-radius:24px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:color-mix(in srgb,var(--bg,#fff) 80%,transparent);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);margin-bottom:32px}
-.ipz-com-form label{display:flex;flex-direction:column;gap:7px;font-size:.84rem;font-weight:700}.ipz-com-form input,.ipz-com-form textarea{width:100%;padding:12px 14px;border:1px solid #abb3b5;border-radius:12px;background:transparent;color:inherit;font:inherit}.ipz-com-form .wide{grid-column:1/-1}.ipz-com-form button{justify-self:start}.ipz-com-form textarea{min-height:100px}
-.ipz-com-notice{padding:14px 20px;border-radius:14px;background:color-mix(in srgb,#cff902 15%,transparent);margin-bottom:25px;line-height:1.5}.ipz-com-bracket{display:grid;gap:8px;margin-top:18px}.ipz-match{padding:12px 15px;border-radius:12px;background:color-mix(in srgb,currentColor 6%,transparent);display:flex;justify-content:space-between;gap:12px}
-.ipz-admin-actions{display:flex;flex-wrap:wrap;gap:7px;margin:13px 0}.ipz-admin-actions button{font-size:.8rem;padding:8px 12px;cursor:pointer;border-radius:10px;border:1px solid #aeb9c1;background:transparent;color:inherit}.ipz-admin-actions .danger{color:#bc3535}
-.ipz-com-card .ipz-pad{overflow-wrap:anywhere}
-@media(max-width:800px){.ipz-com-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ipz-com-page{padding-top:130px}}
-@media(max-width:560px){.ipz-com-grid,.ipz-com-form{grid-template-columns:1fr}.ipz-com-page{padding-inline:16px}.ipz-com-card img{height:245px}}
-@media(prefers-color-scheme:dark){.ipz-com-page{color:#f0f5f3}.ipz-com-card,.ipz-com-form{background:rgba(20,33,36,.78)}.ipz-com-form input,.ipz-com-form textarea{border-color:#65777c}}
-@media(prefers-reduced-motion:no-preference){.ipz-com-card{transition:transform .25s ease,box-shadow .25s ease}.ipz-com-card:hover{transform:translateY(-5px);box-shadow:0 20px 60px rgba(0,0,0,.13)}}
+/* Galeria, torneios e gestão do cartão: frontend independente do painel original. */
+(function(){'use strict';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts});let data=await response.json();if(!response.ok)throw Error(data.error||'Erro ao comunicar com servidor');return data;}
+const post=(path,data,method='POST')=>api(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+function notice(target,msg){const node=typeof target==='string'?$(target):target;if(node){node.textContent=msg;node.style.display='block';}}
+function safeDate(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return '';return d.split('-').reverse().join('/');}
+function formTournament(id){return `<form id="${id}" class="ipz-com-form"><label>Nome do torneio<input name="title" required maxlength="110" placeholder="Nome do torneio"></label><label>Data prevista<input name="date" type="date" required></label><label>Nome do organizador<input name="name" maxlength="100" required></label><label>Email<input name="email" type="email" required></label><label>Contacto (+258)<input name="phone" type="tel" required placeholder="841234567"></label><label>Número de participantes (2 a 128)<input name="capacity" type="number" min="2" max="128" required value="8"></label><label class="wide">Participantes, um nome por linha (para sorteio sem repetição)<textarea name="participants" placeholder="Ana\nJoão\nMarta\nPaulo"></textarea></label><div class="wide"><small>O sorteio é feito com os nomes que introduzires. Se ainda não tiveres dois participantes, o Admin poderá completar a lista e sortear mais tarde. A criação e a gestão dos torneios são exclusivas dos painéis com autorização.</small></div><button type="submit" class="ipz-com-btn">Criar torneio e sortear</button><p class="wide" role="status"></p></form>`;}
+function matches(list){return `<div class="ipz-com-bracket">${(list||[]).map((m,i)=>`<div class="ipz-match"><b>Jogo ${i+1}</b><span>${esc(m.a)} <strong>vs.</strong> ${m.b?esc(m.b):'Folga (avança)'}</span></div>`).join('')}</div>`;}
+function renderGallery(){
+ const el=$('#ipz-gallery-content');if(!el)return;el.innerHTML='<p>A carregar fotografias…</p>';
+ api('/api/gallery').then(v=>{el.innerHTML=v.items.length?
+ `<div class="ipz-editorial-gallery" aria-label="Fotografias da Indoor Padel Zone">${v.items.map((x,i)=>`<figure class="ipz-editorial-photo" tabindex="0"><img loading="lazy" decoding="async" src="${esc(x.url)}" alt="${esc(x.caption||'Fotografia da Indoor Padel Zone')}"><figcaption><span>${esc(x.caption||'Indoor Padel Zone')}</span></figcaption></figure>`).join('')}</div>`:
+ '<div class="ipz-com-notice">Novas fotografias dos nossos campos e actividades serão publicadas aqui.</div>';}).catch(e=>notice(el,e.message));
+}
+function renderTournaments(){
+ const el=$('#ipz-tournament-content');if(!el)return;el.innerHTML='<p>A carregar torneios…</p>';
+ api('/api/tournaments').then(v=>{
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Maputo'});
+  const card=(x,past=false)=>`<article class="ipz-tournament-card ${past?'is-past':'is-upcoming'}"><a class="ipz-tournament-cover" href="#torneio-${encodeURIComponent(x.id)}" aria-label="Ver detalhes de ${esc(x.title)}">${x.coverUrl?`<img loading="lazy" decoding="async" src="${esc(x.coverUrl)}" alt="Capa de ${esc(x.title)}">`:`<div class="ipz-tournament-cover-fallback"><span>INDOOR PADEL ZONE</span><strong>PADEL</strong><small>TORNEIO</small></div>`}</a><div class="ipz-tournament-card-body"><span class="ipz-com-meta">${esc(x.status)} · ${safeDate(x.date)}</span><h3>${esc(x.title)}</h3><p>${(x.participants||[]).length}/${Number(x.capacity||0)} participantes</p><a class="ipz-com-btn ipz-tournament-link" href="#torneio-${encodeURIComponent(x.id)}">${past?'Ver torneio e resultados':'Ver detalhes do torneio'} ↗</a></div></article>`;
+  const upcoming=v.items.filter(x=>x.date>=today&&x.status!=='Concluído');
+  const past=v.items.filter(x=>x.date<today||x.status==='Concluído');
+  el.innerHTML=`<h2>Próximos torneios</h2>${upcoming.length?`<div class="ipz-tournament-grid">${upcoming.map(x=>card(x)).join('')}</div>`:'<div class="ipz-com-notice">O calendário de próximos torneios será divulgado nesta página.</div>'}<div class="ipz-tournament-separator"></div><h2>Torneios realizados</h2>${past.length?`<div class="ipz-tournament-grid">${past.map(x=>card(x,true)).join('')}</div>`:'<div class="ipz-com-notice">Os torneios concluídos serão apresentados aqui com imagens, resultados e classificações.</div>'}`;
+ }).catch(e=>notice(el,e.message));
+}
+function renderTournamentDetail(id){
+ const el=$('#ipz-tournament-detail');if(!el)return;
+ if(!/^[A-Za-z0-9_-]+$/.test(id||'')){notice(el,'Torneio inválido.');return;}
+ el.innerHTML='<p>A carregar dados do torneio…</p>';
+ api('/api/tournaments/'+encodeURIComponent(id)).then(({item:t})=>{
+  const ranking=Array.isArray(t.ranking)?[...t.ranking].sort((a,b)=>a.position-b.position):[];
+  const photos=t.photos||[];
+  const participants=Array.isArray(t.participants)?t.participants:[];
+  const desc=t.description||`Consulta os resultados, a classificação final e os melhores momentos deste torneio da Indoor Padel Zone.`;
+  el.innerHTML=`<article class="ipz-tour-layout" aria-label="Detalhes do torneio">
+    <nav class="ipz-tour-topnav" aria-label="Navegação do torneio">
+      <a href="#torneios" class="ipz-tour-back">← Torneios</a>
+      <span class="ipz-tour-menu-label">MENU</span>
+      <div class="ipz-tour-menu-links" role="tablist" aria-label="Secções do torneio">
+        <button type="button" class="ipz-tour-tab is-active" role="tab" id="ipz-tab-info" aria-controls="ipz-panel-info" aria-selected="true" tabindex="0" data-tour-tab="info">Informações</button>
+        <button type="button" class="ipz-tour-tab" role="tab" id="ipz-tab-ranking" aria-controls="ipz-panel-ranking" aria-selected="false" tabindex="-1" data-tour-tab="ranking">Ranking</button>
+        <button type="button" class="ipz-tour-tab" role="tab" id="ipz-tab-gallery" aria-controls="ipz-panel-gallery" aria-selected="false" tabindex="-1" data-tour-tab="gallery">Galeria</button>
+      </div>
+    </nav>
+    <div class="ipz-tour-filter-content">
+      <section class="ipz-tour-panel" id="ipz-panel-info" role="tabpanel" aria-labelledby="ipz-tab-info" data-tour-panel="info">
+        <div class="ipz-tour-intro">
+          <span class="ipz-com-eyebrow">${esc(t.status)} · ${safeDate(t.date)}</span>
+          <h1>${esc(t.title)}</h1>
+          <p class="ipz-tour-description">${esc(desc)}</p>
+          <p class="ipz-tour-metadata">${participants.length} participantes · ${safeDate(t.date)}</p>
+          
+          <h2 class="ipz-tour-subtitle">Participantes</h2>
+          ${participants.length?`<ol class="ipz-participant-list">${participants.map(n=>`<li>${esc(n)}</li>`).join('')}</ol>`:'<p>Participantes ainda não publicados.</p>'}
+        </div>
+      </section>
+      <section class="ipz-tour-panel" id="ipz-panel-ranking" role="tabpanel" aria-labelledby="ipz-tab-ranking" data-tour-panel="ranking" hidden>
+        <div class="ipz-tour-ranking">
+          <div class="ipz-tour-section-heading"><span class="ipz-com-eyebrow">CLASSIFICAÇÃO</span><h2>Ranking · ${esc(t.title)}</h2></div>
+          ${ranking.length?`<div class="ipz-ranking-wrap"><table class="ipz-ranking"><thead><tr><th>Pos.</th><th>Participante</th><th>Vitórias</th><th>Pontos</th></tr></thead><tbody>${ranking.map(r=>`<tr><td>${Number(r.position)}º</td><td>${esc(r.name)}</td><td>${Number(r.wins)}</td><td>${Number(r.points)}</td></tr>`).join('')}</tbody></table></div>`:'<p>O ranking ainda não foi publicado.</p>'}
+        </div>
+      </section>
+      <section class="ipz-tour-panel" id="ipz-panel-gallery" role="tabpanel" aria-labelledby="ipz-tab-gallery" data-tour-panel="gallery" hidden>
+        <div class="ipz-tour-gallery">
+          <div class="ipz-tour-section-heading"><span class="ipz-com-eyebrow">MELHORES MOMENTOS</span><h2>Galeria · ${esc(t.title)}</h2></div>
+          ${photos.length?`<div class="ipz-tour-photo-grid">${photos.map((photo,i)=>`<figure class="ipz-tour-photo ${i===0?'ipz-tour-photo-featured':''}"><img loading="lazy" src="${esc(photo.url)}" alt="${esc(photo.caption||'Fotografia do torneio')}"><figcaption>${esc(photo.caption||'')}</figcaption></figure>`).join('')}</div>`:'<div class="ipz-tour-gallery-empty">As fotografias deste torneio ainda não foram publicadas.</div>'}
+        </div>
+      </section>
+    </div>
+  </article>`;
+ }).catch(er=>notice(el,er.message));
+}
+function tournamentAdminExtras(t){
+ const ranking=(t.ranking||[]).map(r=>`${r.position};${r.name};${r.points};${r.wins}`).join('\n');
+ return `<details class="ipz-tournament-management"><summary>Ranking e galeria do torneio</summary>
+ <label class="ipz-admin-label">Ranking: uma linha por posição (posição;nome;pontos;vitórias)<textarea data-ranking="${esc(t.id)}" rows="5" placeholder="1;Nome do vencedor;100;5\n2;Segundo classificado;80;4">${esc(ranking)}</textarea></label>
+ <button type="button" data-ranking-save="${esc(t.id)}">Guardar ranking</button>
+ <form class="ipz-tournament-photo-form" data-tournament-photo="${esc(t.id)}"><label>Legenda<input name="caption" maxlength="160" placeholder="Final do torneio"></label><label>Fotografia (JPG, PNG, WebP)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label><label class="ipz-cover-choice"><input type="checkbox" name="asCover" value="1"> Usar como capa do torneio</label><button type="submit">Adicionar fotografia</button><p role="status"></p></form>
+ <div class="ipz-admin-tournament-photos" data-tournament-photo-list="${esc(t.id)}"><p>Selecciona “Carregar galeria” para ver as fotografias.</p></div><button type="button" data-tournament-photos-load="${esc(t.id)}">Carregar galeria</button>
+ </details>`;
+}
+async function loadTournamentAdminPhotos(id){
+ const el=document.querySelector('[data-tournament-photo-list="'+id+'"]');if(!el)return;
+ const v=await api('/api/admin/tournaments/'+encodeURIComponent(id)+'/photos');
+ el.innerHTML=v.items.length?`<div class="ipz-com-grid">${v.items.map(photo=>`<div class="ipz-com-card"><img loading="lazy" src="${esc(photo.url)}" alt="${esc(photo.caption)}"><div class="ipz-pad">${esc(photo.caption)}${photo.isCover?'<span class="ipz-cover-label">CAPA ACTUAL</span>':''}<div class="ipz-cover-actions"><button type="button" data-tournament-cover="${esc(photo.id)}" data-parent="${esc(id)}">Definir como capa</button><button type="button" class="danger" data-tournament-photo-delete="${esc(photo.id)}" data-parent="${esc(id)}">Apagar</button></div></div></div>`).join('')}</div>`:'<p>Sem fotografias neste torneio.</p>';
+}
+async function compress(file){if(!/^image\/(jpeg|png|webp)$/.test(file.type))throw Error('Usa JPG, PNG ou WebP');const bitmap=await createImageBitmap(file);const ratio=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));const cv=document.createElement('canvas');cv.width=Math.round(bitmap.width*ratio);cv.height=Math.round(bitmap.height*ratio);cv.getContext('2d').drawImage(bitmap,0,0,cv.width,cv.height);bitmap.close();let quality=.78,uri=cv.toDataURL('image/webp',quality);while(uri.length>320000&&quality>.28){quality-=.1;uri=cv.toDataURL('image/webp',quality);}if(uri.length>350000)throw Error('Imagem demasiado grande. Reduz a resolução.');return uri;}
+function submitTournament(e,admin){e.preventDefault();const form=e.target,fd=new FormData(form),data=Object.fromEntries(fd.entries());data.capacity=Number(data.capacity);data.phone='+258'+String(data.phone||'').replace(/\D/g,'').replace(/^258/,'');data.participants=String(data.participants||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);const b=form.querySelector('button[type=submit]');b.disabled=true;
+post(admin?'/api/admin/tournaments':'/api/tournaments',data).then(v=>{form.reset();const status=form.querySelector('[role=status]');status.innerHTML=`Torneio registado (${esc(v.id)}). ${admin?'Publicado.':'Aguarda aprovação do Admin.'}`;if(v.draw?.length)status.innerHTML+=matches(v.draw);admin?renderAdmin('admin-torneios'):renderTournaments();}).catch(er=>notice(form.querySelector('[role=status]'),er.message)).finally(()=>b.disabled=false);}
+function adminGallery(){const el=$('#ipz-community-admin');if(!el)return;const editable=!!window.IDPZCan?.('gallery.edit');el.innerHTML=`<h2>Galeria</h2><p>Adiciona fotografias para apresentar os melhores momentos da Indoor Padel Zone.</p><form ${editable?'':'hidden'} id="ipz-gallery-upload" class="ipz-com-form"><label>Legenda da fotografia<input name="caption" required maxlength="160"></label><label>Imagem<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label><button type="submit" class="ipz-com-btn">Adicionar foto</button><p role="status"></p></form><div id="ipz-gallery-admin-list"></div>`;api('/api/gallery').then(v=>{$('#ipz-gallery-admin-list').innerHTML=`<div class="ipz-com-grid">${v.items.map(x=>`<article class="ipz-com-card"><img src="${esc(x.url)}" alt="${esc(x.caption)}"><div class="ipz-pad">${esc(x.caption)}${editable?`<div class="ipz-admin-actions"><button class="danger" data-gallery-delete="${esc(x.id)}">Apagar fotografia</button></div>`:''}</div></article>`).join('')}</div>`;}).catch(e=>notice('#ipz-gallery-admin-list',e.message));}
+function adminTournaments(){const el=$('#ipz-community-admin');if(!el)return;const editable=!!window.IDPZCan?.('tournaments.edit');el.innerHTML=`<h2>Gestão de torneios</h2><p>Criar, aprovar, sortear e concluir torneios.</p>${editable?formTournament('ipz-tournament-admin'):''}<div id="ipz-tournament-admin-list"></div>`;api('/api/admin/tournaments').then(v=>{$('#ipz-tournament-admin-list').innerHTML=`<div class="ipz-com-grid">${v.items.map(t=>`<article class="ipz-com-card">${t.coverUrl?`<img loading="lazy" src="${esc(t.coverUrl)}" alt="Capa de ${esc(t.title)}">`:""}<div class="ipz-pad"><div class="ipz-com-meta">${esc(t.status)} · ${safeDate(t.date)}${t.demo?' · DEMONSTRAÇÃO':''}</div><h3>${esc(t.title)}</h3><p>${esc(t.name)} · ${esc(t.email)} · ${esc(t.phone)}</p><p>${(t.participants||[]).length}/${t.capacity} participantes</p>${t.draw?.length?matches(t.draw):''}${editable?tournamentAdminExtras(t):''}${editable?`<details><summary>Editar participantes</summary><textarea style="width:100%;min-height:110px" data-roster="${esc(t.id)}">${esc((t.participants||[]).join('\n'))}</textarea><button data-tournament-action="roster" data-id="${esc(t.id)}">Guardar nomes</button></details><div class="ipz-admin-actions"><button data-tournament-action="publish" data-id="${esc(t.id)}">Publicar</button><button data-tournament-action="draw" data-id="${esc(t.id)}">Sortear jogos</button><button data-tournament-action="finish" data-id="${esc(t.id)}">Concluir</button><button class="danger" data-tournament-delete="${esc(t.id)}">Apagar</button></div>`:''}</div></article>`).join('')}</div>`;}).catch(e=>notice('#ipz-tournament-admin-list',e.message));}
+function renderAdmin(section,info){if(section==='admin-galeria')adminGallery();if(section==='admin-torneios')adminTournaments();}
+document.addEventListener('submit',async e=>{if(e.target.matches('[data-tournament-photo]')){
+ e.preventDefault();const form=e.target,id=form.dataset.tournamentPhoto,button=form.querySelector('button[type="submit"]');button.disabled=true;
+ try{const fd=new FormData(form);await post('/api/admin/tournaments/'+encodeURIComponent(id)+'/photos',{caption:fd.get('caption'),image:await compress(fd.get('photo')),asCover:fd.get('asCover')==='1'});form.reset();notice(form.querySelector('[role=status]'),'Fotografia adicionada.');await loadTournamentAdminPhotos(id);}
+ catch(err){notice(form.querySelector('[role=status]'),err.message);}finally{button.disabled=false;}return;
+}if(e.target.id==='ipz-tournament-admin')return submitTournament(e,true);if(e.target.id==='ipz-gallery-upload'){e.preventDefault();const form=e.target,b=form.querySelector('button');b.disabled=true;try{const fd=new FormData(form),file=fd.get('photo');await post('/api/admin/gallery',{caption:fd.get('caption'),image:await compress(file)});adminGallery();}catch(err){notice(form.querySelector('[role=status]'),err.message);}finally{b.disabled=false;}}});
+function activateTournamentTab(tab,focus=false){
+ const layout=tab.closest('.ipz-tour-layout');if(!layout)return;
+ const target=tab.dataset.tourTab;
+ layout.querySelectorAll('[data-tour-tab]').forEach(button=>{
+  const active=button.dataset.tourTab===target;
+  button.classList.toggle('is-active',active);
+  button.setAttribute('aria-selected',String(active));
+  button.tabIndex=active?0:-1;
+ });
+ layout.querySelectorAll('[data-tour-panel]').forEach(panel=>{panel.hidden=panel.dataset.tourPanel!==target;});
+ if(focus)tab.focus();
+}
+document.addEventListener('keydown',e=>{
+ const tab=e.target.closest('[data-tour-tab]');if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+ const tabs=[...tab.closest('[role="tablist"]').querySelectorAll('[data-tour-tab]')];
+ const i=tabs.indexOf(tab);let j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+ e.preventDefault();activateTournamentTab(tabs[j],true);
+});
+document.addEventListener('click',async e=>{
+ const tab=e.target.closest('[data-tour-tab]');if(tab){activateTournamentTab(tab);return;}
 
-/* Página independente para torneios realizados */
-.ipz-back-link{display:inline-block;margin-bottom:32px;color:inherit;text-underline-offset:5px}
-.ipz-tournament-hero{padding:clamp(28px,5vw,68px);border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:28px;background:linear-gradient(125deg,rgba(207,249,2,.12),transparent 58%),color-mix(in srgb,var(--bg,#fff) 85%,transparent);margin-bottom:24px}
-.ipz-tournament-hero h1{font-size:clamp(2.3rem,7vw,5.5rem);letter-spacing:-.055em;line-height:1;overflow-wrap:anywhere;margin:16px 0}
-.ipz-tournament-detail-grid{display:grid;grid-template-columns:1fr 1.3fr;gap:20px}
-.ipz-tournament-panel{border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:24px;padding:clamp(20px,3vw,34px);background:color-mix(in srgb,var(--bg,#fff) 85%,transparent)}
-.ipz-tournament-panel h2,.ipz-tournament-gallery h2{margin:0 0 24px;font-size:clamp(1.4rem,3vw,2rem)}
-.ipz-participant-list{padding-left:24px;columns:2;column-gap:30px;line-height:2}
-.ipz-ranking-wrap{overflow:auto}.ipz-ranking{border-collapse:collapse;width:100%;min-width:410px}.ipz-ranking th,.ipz-ranking td{padding:13px 8px;text-align:left;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}.ipz-ranking th{font-size:.76rem;opacity:.7}
-.ipz-tournament-gallery{margin-top:45px}.ipz-tournament-link{margin-top:13px}
-.ipz-tournament-management{padding:15px 0}.ipz-tournament-management summary{font-weight:800;cursor:pointer}.ipz-tournament-management button{margin:9px 0;padding:9px 13px;border-radius:10px;cursor:pointer}.ipz-admin-label,.ipz-tournament-photo-form label{display:flex;flex-direction:column;gap:6px;margin-top:12px}.ipz-admin-label textarea,.ipz-tournament-photo-form input{width:100%;max-width:100%;padding:10px;border-radius:10px;background:transparent;color:inherit;border:1px solid currentColor}.ipz-tournament-photo-form{margin:20px 0}.ipz-admin-tournament-photos .ipz-com-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-@media(max-width:760px){.ipz-tournament-detail-grid{grid-template-columns:1fr}.ipz-participant-list{columns:1}}
-@media(prefers-color-scheme:dark){.ipz-tournament-hero,.ipz-tournament-panel{background-color:rgba(18,32,34,.8)}}
+ const rankingBtn=e.target.closest('[data-ranking-save]');if(rankingBtn){
+  const id=rankingBtn.dataset.rankingSave,textarea=document.querySelector('[data-ranking="'+id+'"]');
+  const ranking=textarea.value.split(/\r?\n/).filter(x=>x.trim()).map(line=>{const v=line.split(';').map(x=>x.trim());return {position:Number(v[0]),name:v[1],points:Number(v[2]||0),wins:Number(v[3]||0)};});
+  rankingBtn.disabled=true;try{await post('/api/admin/tournaments/'+encodeURIComponent(id)+'/ranking',{ranking},'PUT');alert('Ranking guardado.');}catch(err){alert(err.message);}finally{rankingBtn.disabled=false;}return;
+ }
+ const photoLoad=e.target.closest('[data-tournament-photos-load]');if(photoLoad){try{await loadTournamentAdminPhotos(photoLoad.dataset.tournamentPhotosLoad)}catch(err){alert(err.message)}return;}
+ const setCover=e.target.closest('[data-tournament-cover]');if(setCover){
+  const id=setCover.dataset.parent;
+  try{await post('/api/admin/tournaments/'+encodeURIComponent(id)+'/cover',{photoId:setCover.dataset.tournamentCover},'PUT');await loadTournamentAdminPhotos(id);alert('Capa do torneio actualizada.');}
+  catch(err){alert(err.message);}return;
+ }
+ const photoDelete=e.target.closest('[data-tournament-photo-delete]');if(photoDelete){if(!confirm('Apagar esta fotografia do torneio?'))return;try{await api('/api/admin/tournaments/'+encodeURIComponent(photoDelete.dataset.parent)+'/photos/'+encodeURIComponent(photoDelete.dataset.tournamentPhotoDelete),{method:'DELETE'});await loadTournamentAdminPhotos(photoDelete.dataset.parent);}catch(err){alert(err.message)}return;}
 
-
-/* V14: detalhe do torneio conforme esquema: menu superior / dados+ranking à esquerda / galeria à direita. */
-.ipz-tour-layout{--tour-line:color-mix(in srgb,currentColor 16%,transparent);border:1px solid var(--tour-line);border-radius:26px;overflow:hidden;background:color-mix(in srgb,var(--bg,#fff) 85%,transparent);box-shadow:0 22px 80px rgba(0,0,0,.09)}
-.ipz-tour-topnav{min-height:64px;display:flex;align-items:center;gap:20px;justify-content:space-between;padding:13px clamp(20px,3vw,38px);border-bottom:1px solid var(--tour-line);background:color-mix(in srgb,#cff902 9%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-.ipz-tour-back{text-decoration:none;color:inherit;font-weight:800;white-space:nowrap}.ipz-tour-menu-label{font-size:.73rem;letter-spacing:.22em;font-weight:800;color:#91a400}.ipz-tour-menu-links{display:flex;align-items:center;gap:clamp(10px,2vw,26px)}.ipz-tour-menu-links a{text-decoration:none;color:inherit;font-size:.84rem;font-weight:700}.ipz-tour-menu-links a:hover,.ipz-tour-back:hover{color:#89a800}
-.ipz-tour-columns{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr);min-height:560px}.ipz-tour-main{min-width:0;display:flex;flex-direction:column}.ipz-tour-intro{padding:clamp(24px,3.1vw,48px);border-bottom:1px solid var(--tour-line)}.ipz-tour-intro h1{font-size:clamp(2rem,4.2vw,4.7rem);line-height:1.03;letter-spacing:-.055em;overflow-wrap:anywhere;margin:15px 0 18px}.ipz-tour-description{font-size:clamp(.97rem,1.12vw,1.13rem);line-height:1.65;max-width:55ch;opacity:.86}.ipz-tour-metadata{font-size:.82rem;opacity:.65;margin-top:16px}.ipz-tour-demo{font-size:.82rem;color:#91a400;font-weight:700;margin-top:10px}
-.ipz-tour-ranking{padding:clamp(24px,3.1vw,48px);flex:1}.ipz-tour-section-heading{margin-bottom:18px}.ipz-tour-section-heading h2{font-size:clamp(1.6rem,2.6vw,2.8rem);margin:6px 0 0;letter-spacing:-.04em}.ipz-tour-ranking .ipz-ranking{min-width:350px}.ipz-tour-ranking .ipz-ranking td:first-child{font-weight:850;color:#8da700}.ipz-tour-participants{margin-top:26px;border-top:1px solid var(--tour-line);padding-top:16px}.ipz-tour-participants summary{cursor:pointer;font-weight:700}.ipz-tour-participants .ipz-participant-list{columns:2;font-size:.86rem}
-.ipz-tour-gallery{min-width:0;padding:clamp(24px,3.1vw,48px);border-left:1px solid var(--tour-line);background:color-mix(in srgb,currentColor 2%,transparent)}.ipz-tour-photo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.ipz-tour-photo{border-radius:14px;overflow:hidden;margin:0;position:relative;background:#152328;min-height:150px}.ipz-tour-photo-featured{grid-column:1/-1}.ipz-tour-photo img{width:100%;height:100%;min-height:165px;max-height:270px;object-fit:cover;display:block;transition:transform .5s ease}.ipz-tour-photo-featured img{max-height:350px;min-height:260px}.ipz-tour-photo figcaption{font-size:.79rem;line-height:1.3;position:absolute;bottom:0;left:0;right:0;padding:24px 12px 10px;background:linear-gradient(transparent,rgba(0,0,0,.72));color:#fff}.ipz-tour-photo:hover img{transform:scale(1.04)}.ipz-tour-gallery-empty{display:grid;place-items:center;min-height:280px;padding:25px;text-align:center;border:1px dashed var(--tour-line);border-radius:16px;opacity:.7}
-#ipz-tour-info,#ipz-tour-ranking,#ipz-tour-gallery{scroll-margin-top:125px}
-@media(max-width:820px){.ipz-tour-columns{grid-template-columns:1fr}.ipz-tour-gallery{border-left:0;border-top:1px solid var(--tour-line)}.ipz-tour-topnav{flex-wrap:wrap}.ipz-tour-menu-label{display:none}}
-@media(max-width:480px){.ipz-tour-topnav{align-items:flex-start}.ipz-tour-menu-links{width:100%;justify-content:space-between}.ipz-tour-ranking .ipz-ranking{min-width:310px}.ipz-tour-intro,.ipz-tour-ranking,.ipz-tour-gallery{padding:22px}.ipz-tour-participants .ipz-participant-list{columns:1}}
-@media(prefers-color-scheme:dark){.ipz-tour-layout{background:rgba(15,26,28,.9)}.ipz-tour-gallery{background:rgba(255,255,255,.025)}.ipz-tour-menu-label,.ipz-tour-demo{color:#cff902}}
-@media(prefers-reduced-motion:reduce){.ipz-tour-photo img{transition:none}}
-
-/* V15 — Filtros reais por separador nas páginas individuais de torneios. */
-.ipz-tour-topnav{position:relative;z-index:2}
-.ipz-tour-menu-links .ipz-tour-tab{appearance:none;border:1px solid transparent;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:.86rem;font-weight:750;line-height:1.1;cursor:pointer;padding:12px 17px;white-space:nowrap;transition:background .2s ease,border-color .2s ease,color .2s ease}
-.ipz-tour-menu-links .ipz-tour-tab:hover{background:rgba(207,249,2,.10);border-color:rgba(207,249,2,.35)}
-.ipz-tour-menu-links .ipz-tour-tab.is-active{background:#cff902;color:#101a18;border-color:#cff902;box-shadow:0 4px 20px rgba(207,249,2,.15)}
-.ipz-tour-menu-links .ipz-tour-tab:focus-visible{outline:3px solid #cff902;outline-offset:3px}
-.ipz-tour-filter-content{min-height:440px}
-.ipz-tour-panel{padding:clamp(12px,2vw,24px);animation:ipz-tour-fade .25s ease both}
-.ipz-tour-panel[hidden]{display:none!important}
-.ipz-tour-panel .ipz-tour-intro,.ipz-tour-panel .ipz-tour-ranking{border:0;max-width:1100px;margin:0 auto}
-.ipz-tour-panel .ipz-tour-gallery{border:0;background:transparent;max-width:1100px;margin:0 auto}
-.ipz-tour-panel .ipz-tour-photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-.ipz-tour-panel .ipz-tour-photo-featured{grid-column:span 2}
-.ipz-tour-subtitle{font-size:clamp(1.25rem,2vw,1.7rem);margin:28px 0 14px}
-.ipz-tour-panel .ipz-participant-list{columns:2;column-gap:45px;line-height:2}
-@keyframes ipz-tour-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-@media(max-width:650px){.ipz-tour-topnav{gap:12px}.ipz-tour-menu-links{width:100%;display:flex;gap:5px;overflow-x:auto}.ipz-tour-menu-links .ipz-tour-tab{padding:11px 12px;font-size:.78rem}.ipz-tour-panel .ipz-tour-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ipz-tour-panel .ipz-tour-photo-featured{grid-column:1/-1}.ipz-tour-panel .ipz-participant-list{columns:1}}
-@media(prefers-reduced-motion:reduce){.ipz-tour-panel{animation:none}.ipz-tour-menu-links .ipz-tour-tab{transition:none}}
-
-/* V38 — Galeria editorial e capas dos torneios. Aplicação apenas ao website público. */
-#v-galeria .ipz-com-page,#v-torneios .ipz-com-page{max-width:1520px;margin-inline:auto}
-.ipz-editorial-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:dense;grid-auto-rows:clamp(140px,14vw,230px);gap:10px}
-.ipz-editorial-photo{position:relative;overflow:hidden;margin:0;border-radius:17px;isolation:isolate;background:#172225;min-width:0;outline-offset:3px}
-.ipz-editorial-photo:nth-child(7n+1){grid-column:span 2;grid-row:span 2}
-.ipz-editorial-photo:nth-child(7n+4){grid-row:span 2}
-.ipz-editorial-photo:nth-child(7n+6){grid-column:span 2}
-.ipz-editorial-photo img{height:100%;width:100%;object-fit:cover;display:block;transition:transform .65s cubic-bezier(.2,.7,.2,1),filter .45s}
-.ipz-editorial-photo figcaption{position:absolute;inset:auto 0 0;padding:50px 22px 21px;color:#fff;font-size:clamp(.9rem,1.4vw,1.3rem);font-weight:750;line-height:1.2;letter-spacing:-.025em;background:linear-gradient(transparent,rgba(0,0,0,.8));opacity:0;transform:translateY(14px);transition:opacity .3s,transform .3s;pointer-events:none}
-.ipz-editorial-photo:hover figcaption,.ipz-editorial-photo:focus-visible figcaption{opacity:1;transform:translateY(0)}
-.ipz-editorial-photo:hover img,.ipz-editorial-photo:focus-visible img{transform:scale(1.055);filter:brightness(.92)}
-.ipz-tournament-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-.ipz-tournament-card{overflow:hidden;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:22px;background:color-mix(in srgb,var(--bg,#fff) 88%,transparent)}
-.ipz-tournament-cover{display:block;position:relative;aspect-ratio:16/10;overflow:hidden;background:#14211d}
-.ipz-tournament-cover img{width:100%;height:100%;object-fit:cover;transition:transform .5s}
-.ipz-tournament-card:hover .ipz-tournament-cover img{transform:scale(1.045)}
-.ipz-tournament-cover-fallback{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:linear-gradient(135deg,#1b2925,#0a1110);color:#cff902;gap:4px;text-align:center}
-.ipz-tournament-cover-fallback span{font-size:11px;letter-spacing:.22em;font-weight:750}
-.ipz-tournament-cover-fallback strong{font-size:clamp(38px,5vw,70px);letter-spacing:-.07em}
-.ipz-tournament-cover-fallback small{color:white;letter-spacing:.3em}
-.ipz-tournament-card-body{padding:23px}
-.ipz-tournament-card h3{font-size:clamp(1.35rem,2vw,1.75rem);margin:10px 0;line-height:1.12}
-.ipz-tournament-card p{margin:0 0 20px;opacity:.7}
-.ipz-tournament-separator{height:55px}
-.ipz-cover-choice{grid-column:1/-1!important;flex-direction:row!important;align-items:center;gap:10px!important}
-.ipz-cover-choice input{width:20px!important;accent-color:#cff902}
-.ipz-cover-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.ipz-cover-label{display:inline-block;margin:8px 0;padding:4px 9px;border-radius:99px;background:#cff902;color:#12221f;font-size:11px;font-weight:800}
-@media(max-width:780px){.ipz-editorial-gallery{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:155px}.ipz-editorial-photo:nth-child(n){grid-column:auto;grid-row:auto}.ipz-editorial-photo:nth-child(5n+1){grid-column:span 2;grid-row:span 2}.ipz-tournament-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:520px){.ipz-editorial-gallery{grid-auto-rows:120px;gap:7px}.ipz-editorial-photo{border-radius:12px}.ipz-editorial-photo figcaption{opacity:1;transform:none;padding:35px 12px 12px;font-size:12px}.ipz-tournament-grid{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.ipz-editorial-photo img,.ipz-editorial-photo figcaption,.ipz-tournament-cover img{transition:none}}
+const del=e.target.closest('[data-gallery-delete]');if(del){if(!confirm('Apagar esta fotografia?'))return;try{await api('/api/admin/gallery/'+encodeURIComponent(del.dataset.galleryDelete),{method:'DELETE'});adminGallery();}catch(err){alert(err.message);}}
+const td=e.target.closest('[data-tournament-delete]');if(td){if(!confirm('Apagar este torneio?'))return;try{await api('/api/admin/tournaments/'+encodeURIComponent(td.dataset.tournamentDelete),{method:'DELETE'});adminTournaments();}catch(err){alert(err.message);}}
+const action=e.target.closest('[data-tournament-action]');if(action){let body={action:action.dataset.tournamentAction};if(body.action==='roster')body.participants=Array.from(document.querySelector('[data-roster="'+action.dataset.id+'"]')?.value.split(/\r?\n/)||[]).map(v=>v.trim()).filter(Boolean);try{await post('/api/admin/tournaments/'+encodeURIComponent(action.dataset.id),body,'PATCH');adminTournaments();}catch(err){alert(err.message);}}
+});
+window.IPZCommunity={render:function(h,id){if(h==='galeria')renderGallery();if(h==='torneios')renderTournaments();if(h==='torneio')renderTournamentDetail(id);},renderAdmin};
+if(location.hash==='#galeria')renderGallery();if(location.hash==='#torneios')renderTournaments();if(location.hash.startsWith('#torneio-'))renderTournamentDetail(location.hash.slice(9));
+})();
