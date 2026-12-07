@@ -86,7 +86,7 @@ assert(community.includes('ipz-tournament-cover')&&community.includes('data-tour
 console.log('OK: V38 — galeria editorial, capas de torneios e criação restrita aos painéis.');
 // V47: static regression checks for catalog removal and unified admin styles.
 const unified=fs.readFileSync('admin-unified.css','utf8');
-assert(html.includes('admin-unified.css?v=47'));
+assert(html.includes('admin-unified.css?v=48'));
 assert(client.includes('data-delete-product'));
 assert(client.includes("method:'DELETE'"));
 assert(server.includes("requireAccess(s,'products.edit')"));
@@ -96,3 +96,16 @@ assert(client.includes('ids.has(p.id)'));
 assert(unified.includes('input[type=checkbox]:checked'));
 assert(unified.includes('.ipz-state-buttons'));
 console.log('OK: V47 — verificações estáticas de eliminação, sincronização e estilos do Admin.');
+// V48: regression and executable isolated color validation.
+const vm48=require('node:vm');
+const colorFn=server.slice(server.indexOf('function productColors('),server.indexOf('const courts='));
+const normalize48=vm48.runInNewContext(colorFn+';productColors',{bad:m=>{throw Error(m)}});
+assert.equal(JSON.stringify(normalize48([' Azul ','azul','Preto'])),JSON.stringify(['Azul','Preto']));
+assert.throws(()=>normalize48(['']));assert.throws(()=>normalize48(Array(31).fill('Azul')));
+assert(server.includes('CREATE TABLE IF NOT EXISTS ipz_categories'));
+assert(server.includes("requireAccess(s,'products.edit');const b=await parse(req),name="));
+assert(server.includes('categories:await categories()'));
+assert(server.includes('product.colors.includes(it.color)'));
+assert(client.includes('data-color=')&&client.includes('color:x.color')&&client.includes('data-pf=')&&client.includes('|colors'));
+assert(client.includes('category-form')&&unified.includes('select:hover:not(:disabled)'));
+console.log('OK: V48 — validação de cores e verificações estáticas de categorias, pedidos e dropdowns.');
