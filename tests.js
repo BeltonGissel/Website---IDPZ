@@ -121,3 +121,4 @@ assert(client.includes('if(!ADMIN_PAGE)return;var el=$("#adm")'));
 assert(server.includes("r==='/keep-alive'"));
 assert(fs.readFileSync('.github/workflows/keep-alive.yml','utf8').includes("*/5 * * * *"));
 console.log('OK: verificações estáticas V49.');
+ 
