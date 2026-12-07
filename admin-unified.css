@@ -1,0 +1,33 @@
+/* V47: independent, light institutional admin theme; loaded last. */
+body.adm #adm, body.adm .ad-wrap, body.adm #adc {
+ --ipz-admin-ink:#12212b; --ipz-admin-muted:#647581; --ipz-admin-border:#dfe7e8;
+ --ipz-admin-field:#fff; --ipz-admin-surface:#fff; --ipz-admin-subtle:#f4f6f5;
+ --ipz-admin-accent:#cff902; --ipz-admin-accent-hover:#bce600; --ipz-admin-accent-ink:#142015;
+ color-scheme:light;
+}
+body.adm #adc #ipz-community-admin :is(.ipz-com-form,.ipz-com-card,.ipz-tournament-management,.ipz-match,.ipz-com-notice){background:#fff!important;color:#12212b!important;border-color:#dfe7e8!important;backdrop-filter:none!important;}
+body.adm #adc #ipz-community-admin :is(label,h2,h3,h4,summary){color:#12212b!important;}
+body.adm #adc #ipz-community-admin :is(input:not([type=checkbox]):not([type=radio]),select,textarea){background:#fff!important;color:#12212b!important;border:1px solid #dfe7e8!important;}
+body.adm #adc #ipz-community-admin [hidden]{display:none!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) button:not(.ipz-profile-trigger):not(.ipz-profile-item):not(.ipz-modal-close):not(.ipz-cal-modal-close):not(.ipz-cal-slot):not(.ipz-cal-day):not(.ka),
+body.adm #adc .btn, body.adm #adc .ipz-cal-wa {
+ appearance:none!important; font-family:inherit!important;font-size:.82rem!important;font-weight:700!important;line-height:1.25!important;min-height:40px!important;padding:10px 16px!important;border-radius:999px!important;border:1px solid #dfe7e8!important;background:#fff!important;color:#12212b!important;cursor:pointer;box-shadow:none!important;white-space:normal;transition:background .15s,border-color .15s;
+}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) :is(button.btn:not(.bo),button[type=submit],button.ipz-com-btn,button.ipz-cal-primary,button.ipz-report-download,button.ipz-save-states,button.is-selected,button[aria-pressed=true],button.active,button.chosen),body.adm #adc .btn:not(.bo){background:#cff902!important;border-color:#cff902!important;color:#142015!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) :is(button.danger,button.ipz-cal-remove,button.ipz-delete-product){background:#fff0f0!important;border-color:#efc7c7!important;color:#a32432!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) button:hover:not(:disabled){border-color:#a6c409!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) button:disabled{opacity:.5!important;cursor:not-allowed!important;}
+body.adm #adc :is(.ipz-status-toolbar,.ipz-state-buttons,.ipz-cal-state-buttons){display:flex!important;flex-wrap:wrap!important;gap:8px!important;align-items:center!important;}
+body.adm #adc .ipz-status-toolbar{background:#eef1f0!important;border:1px solid #dfe7e8!important;border-radius:16px!important;padding:8px!important;margin-bottom:16px!important;}
+body.adm #adc .ipz-state-buttons button{font-size:.75rem!important;padding:8px 12px!important;min-height:36px!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) input[type=checkbox]{appearance:none!important;-webkit-appearance:none!important;display:inline-grid!important;place-content:center;vertical-align:middle;width:20px!important;height:20px!important;min-height:20px!important;min-width:20px!important;padding:0!important;margin:0 5px 0 0!important;border:1.5px solid #a8b5b9!important;border-radius:5px!important;background:#fff!important;cursor:pointer;flex:none;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) input[type=checkbox]:checked{background:#cff902!important;border-color:#a6c409!important;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) input[type=checkbox]:checked::after{content:'';width:9px;height:5px;border-left:2px solid #142015;border-bottom:2px solid #142015;transform:rotate(-45deg) translateY(-1px);}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed;}
+body.adm :is(#adm,#adc,.ipz-cal-modal,.ipz-image-overlay) :is(button,input,select,textarea):focus-visible{outline:3px solid #a6c409!important;outline-offset:3px!important;}
+body.adm #adc input[type=file]::file-selector-button{font:inherit;font-weight:700;background:#eef1f0;color:#12212b;border:1px solid #dfe7e8;border-radius:999px;padding:8px 14px;margin-right:10px;cursor:pointer;}
+body.adm #adc .tw{overflow-x:auto;}
+@media(max-width:640px){body.adm #adc .ipz-status-toolbar{gap:6px!important;}body.adm #adc .ipz-state-buttons button{min-height:40px!important;}}
+/* Keep community action variants consistent despite the legacy selectors. */
+body.adm #adc #ipz-community-admin button:not(.danger):not([type=submit]):not(.ipz-com-btn):not(.is-selected):not(.active):not([aria-pressed=true]){background:#fff!important;color:#12212b!important;border:1px solid #dfe7e8!important;}
+body.adm #adc #ipz-community-admin button.danger,body.adm #adc button.ipz-delete-product{background:#fff0f0!important;color:#a32432!important;border:1px solid #efc7c7!important;}
