@@ -494,6 +494,7 @@ function cleanRanking(items, participants){
 // Não existem integrações de gateway de pagamento nesta versão.
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon'};
 async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
+ if(r==='/keep-alive'&&(m==='GET'||m==='HEAD')){res.writeHead(204,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end();}
  if(r==='/health'&&m==='GET'){try{await pool.query('SELECT 1');return json(res,200,{ok:true,database:'connected'});}catch{return error(res,503,'Base de dados indisponível');}}
  if(r.startsWith('/api/')){
   if(m!=='GET'&&!sameOrigin(req))return error(res,403,'Origem não autorizada');
@@ -772,7 +773,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
  const file=r==='/'?'index.html':decodeURIComponent(r.slice(1));
  if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','admin-unified.css','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
  const abs=path.resolve(ROOT,file);fs.stat(abs,(e,info)=>{if(e||!info.isFile())return error(res,404,'Ficheiro não encontrado');
-  res.writeHead(200,{'Content-Type':mime[path.extname(abs)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Cache-Control':/\.(?:html|js|css)$/.test(file)?'no-cache, must-revalidate':'public, max-age=600'});
+  res.writeHead(200,{'Content-Type':mime[path.extname(abs)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY',...(file==='admin.html'?{'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store'}:{}),'Cache-Control':file==='admin.html'?'no-store':/\.(?:html|js|css)$/.test(file)?'no-cache, must-revalidate':'public, max-age=600'});
   if(m==='HEAD')return res.end();fs.createReadStream(abs).pipe(res);
  });
 }
