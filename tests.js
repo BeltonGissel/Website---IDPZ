@@ -84,3 +84,15 @@ assert(server.includes("/cover$/")&&server.includes("tournament_id=$1"),'Endpoin
 assert(community.includes('ipz-editorial-gallery')&&communityCSS.includes('ipz-editorial-photo:hover figcaption'),'Galeria editorial ou hover em falta');
 assert(community.includes('ipz-tournament-cover')&&community.includes('data-tournament-cover'),'Cartão com capa ou selector de capa em falta');
 console.log('OK: V38 — galeria editorial, capas de torneios e criação restrita aos painéis.');
+// V47: static regression checks for catalog removal and unified admin styles.
+const unified=fs.readFileSync('admin-unified.css','utf8');
+assert(html.includes('admin-unified.css?v=47'));
+assert(client.includes('data-delete-product'));
+assert(client.includes("method:'DELETE'"));
+assert(server.includes("requireAccess(s,'products.edit')"));
+assert(server.includes('"deleted":true,"pub":false'));
+assert(server.includes("data->>'deleted' IS DISTINCT FROM 'true'"));
+assert(client.includes('ids.has(p.id)'));
+assert(unified.includes('input[type=checkbox]:checked'));
+assert(unified.includes('.ipz-state-buttons'));
+console.log('OK: V47 — verificações estáticas de eliminação, sincronização e estilos do Admin.');
