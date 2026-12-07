@@ -2,12 +2,13 @@
 'use strict';
 const fs=require('node:fs'),cp=require('node:child_process'),assert=require('node:assert/strict');
 const html=fs.readFileSync('index.html','utf8');
+const adminPage=fs.readFileSync('admin.html','utf8');
 const server=fs.readFileSync('server.js','utf8');
 let count=0;
 for(const file of fs.readdirSync('.').filter(x=>x.endsWith('.js'))){
  cp.execFileSync(process.execPath,['--check',file],{stdio:'pipe'});count++;
 }
-const links=[...html.matchAll(/<(?:link|script)[^>]+(?:href|src)=["']([^"']+)["']/gi)].map(m=>m[1]).filter(x=>!x.startsWith('data:')&&!x.startsWith('https:')&&!x.startsWith('http:')&&!x.startsWith('#'));
+const links=[...(html+adminPage).matchAll(/<(?:link|script)[^>]+(?:href|src)=["']([^"']+)["']/gi)].map(m=>m[1]).filter(x=>!x.startsWith('data:')&&!x.startsWith('https:')&&!x.startsWith('http:')&&!x.startsWith('#'));
 for(const link of links){
  const name=link.split(/[?#]/)[0];
  assert(fs.existsSync(name),`Recurso referenciado mas inexistente: ${name}`);
@@ -37,7 +38,7 @@ if(/\[por preencher\]|PRODUTOS E PREÇOS DE EXEMPLO|\[Texto editável/.test(publ
 // V34 — regressões de rotas e interface, sem modificar dados Neon.
 const calendarClient=fs.readFileSync('admin-calendar.js','utf8');
 const calendarCSS=fs.readFileSync('admin-calendar.css','utf8');
-assert(html.includes('admin-calendar.js?v=34')&&html.includes('admin-calendar.css?v=34'),'O calendário não está ligado ao HTML');
+assert(adminPage.includes('admin-calendar.js?v=34')&&adminPage.includes('admin-calendar.css?v=34'),'O calendário não está ligado ao HTML');
 assert(client.includes('admin-calendario')&&client.includes('window.IPZCalendar.render()'),'Falta navegação para Calendário');
 for(const token of ['/api/admin/calendar','ipz_court_blocks','rescheduleBooking','createCourtBlock','deleteCourtBlock','blockConflicts']){
  assert(server.includes(token),'Falta funcionalidade no servidor: '+token);
@@ -59,7 +60,7 @@ for(const token of ['data-profile-toggle','admin-gerir-paineis','profileMenu','I
 for(const token of ['ipz-profile-form','create-panel','create-user','data-delete-panel','data-delete-staff','permEditor','data-edit-toggle','data-select-profile','data-profile-tab']){
  assert(permissionsClient.includes(token),'Falta gestão de painéis/utilizadores: '+token);
 }
-assert(html.includes('admin-panels.js?v=37')&&html.includes('admin-panels.css?v=37'),'Os ficheiros V36 não estão ligados ao HTML');
+assert(adminPage.includes('admin-panels.js?v=37')&&adminPage.includes('admin-panels.css?v=37'),'Os ficheiros V36 não estão ligados ao HTML');
 assert(server.includes("requireAccess(s,c+'.edit')"),'As alterações de estado devem validar permissões no servidor');
 assert(server.includes("requireAccess(s,sm[1]+'.view')"),'Os dados privados devem verificar permissões');
 console.log('OK: V36 — grelha de avatares circulares, botões de rodapé, formulários de permissões e rotas protegidas.');
@@ -86,7 +87,7 @@ assert(community.includes('ipz-tournament-cover')&&community.includes('data-tour
 console.log('OK: V38 — galeria editorial, capas de torneios e criação restrita aos painéis.');
 // V47: static regression checks for catalog removal and unified admin styles.
 const unified=fs.readFileSync('admin-unified.css','utf8');
-assert(html.includes('admin-unified.css?v=48'));
+assert(adminPage.includes('admin-unified.css?v=48'));
 assert(client.includes('data-delete-product'));
 assert(client.includes("method:'DELETE'"));
 assert(server.includes("requireAccess(s,'products.edit')"));
@@ -109,3 +110,14 @@ assert(server.includes('product.colors.includes(it.color)'));
 assert(client.includes('data-color=')&&client.includes('color:x.color')&&client.includes('data-pf=')&&client.includes('|colors'));
 assert(client.includes('category-form')&&unified.includes('select:hover:not(:disabled)'));
 console.log('OK: V48 — validação de cores e verificações estáticas de categorias, pedidos e dropdowns.');
+
+// V49: separação da entrada administrativa e monitor externo.
+assert(!/href=["'][^"']*(?:admin\.html|#admin)/i.test(html));
+assert(!html.includes('id="adm"'));
+assert(!/src=["']admin-/.test(html));
+assert(adminPage.includes('id="adm"') && adminPage.includes('noindex'));
+assert(client.includes('ADMIN_PAGE=location.pathname==="/admin.html"'));
+assert(client.includes('if(!ADMIN_PAGE)return;var el=$("#adm")'));
+assert(server.includes("r==='/keep-alive'"));
+assert(fs.readFileSync('.github/workflows/keep-alive.yml','utf8').includes("*/5 * * * *"));
+console.log('OK: verificações estáticas V49.');
