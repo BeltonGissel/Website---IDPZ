@@ -33,14 +33,14 @@ const ordersStatuses=['Por processar','Em preparação','Pronto','Entregue','Can
 const bookingStatuses=['Pendente','Confirmada','Cancelada'];
 // Perfis de painel e controlo de acesso (V35). Apenas o proprietário pode administrá-los.
 const PERMISSION_KEYS = [
- 'dashboard.view','orders.view','orders.edit','bookings.view','bookings.edit',
+ 'dashboard.view','orders.view','orders.edit','sales.create','bookings.view','bookings.edit',
  'calendar.view','calendar.edit','calendar.blocks','products.view','products.edit',
  'gallery.view','gallery.edit','tournaments.view','tournaments.edit',
  'messages.view','messages.edit','reports.view'
 ];
-const RECEPTION_PERMISSIONS = ['dashboard.view','orders.view','orders.edit','bookings.view','bookings.edit','calendar.view','calendar.edit','messages.view','messages.edit'];
+const RECEPTION_PERMISSIONS = ['dashboard.view','orders.view','orders.edit','sales.create','bookings.view','bookings.edit','calendar.view','calendar.edit','messages.view','messages.edit'];
 const OWNER_EMAIL='admin@idpz.com', RECEPTION_EMAIL='geral@idpz.com';
-function normalizePermissions(value){if(!Array.isArray(value))bad('Permissões inválidas');const perms=new Set(value.filter(x=>PERMISSION_KEYS.includes(x)));for(const key of [...perms]){if(key.endsWith('.edit'))perms.add(key.replace('.edit','.view'));if(key==='calendar.blocks')perms.add('calendar.view');}return [...perms];}
+function normalizePermissions(value){if(!Array.isArray(value))bad('Permissões inválidas');const perms=new Set(value.filter(x=>PERMISSION_KEYS.includes(x)));for(const key of [...perms]){if(key.endsWith('.edit'))perms.add(key.replace('.edit','.view'));if(key==='sales.create')perms.add('orders.view');if(key==='calendar.blocks')perms.add('calendar.view');}return [...perms];}
 function hasAccess(session,key){return !!session&&(session.email===OWNER_EMAIL&&key==='panels.manage'||(Array.isArray(session.permissions)&&session.permissions.includes(key)));}
 function requireAccess(session,key){if(!hasAccess(session,key))bad('Sem permissão para esta operação',403);}
 function hashPassword(password){const salt=crypto.randomBytes(16).toString('hex');const digest=crypto.scryptSync(password,salt,64).toString('hex');return salt+':'+digest;}
@@ -112,6 +112,8 @@ async function boot(){
  await pool.query('INSERT INTO ipz_access_panels(id,name,permissions,protected) VALUES($1,$2,$3::jsonb,true) ON CONFLICT(id) DO NOTHING',['admin','Administração',JSON.stringify(PERMISSION_KEYS)]);
  await pool.query('INSERT INTO ipz_access_panels(id,name,permissions,protected) VALUES($1,$2,$3::jsonb,true) ON CONFLICT(id) DO NOTHING',['recepcao','Recepção',JSON.stringify(RECEPTION_PERMISSIONS)]);
  await pool.query('INSERT INTO ipz_staff_users(email,name,password_hash,panels) VALUES($1,$2,NULL,$3::text[]) ON CONFLICT(email) DO NOTHING',[RECEPTION_EMAIL,'Recepcionista',['recepcao']]);
+ await pool.query('INSERT INTO ipz_staff_users(email,name,password_hash,panels) VALUES($1,$2,NULL,$3::text[]) ON CONFLICT(email) DO NOTHING',[OWNER_EMAIL,'Administração',['admin']]);
+ await pool.query("UPDATE ipz_access_panels SET permissions=permissions || '[\"sales.create\"]'::jsonb WHERE id IN ('admin','recepcao') AND NOT (permissions ? 'sales.create')");
  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS ipz_orders_request_id ON ipz_orders ((data->>'requestId')) WHERE data ? 'requestId'");
  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS ipz_bookings_request_id ON ipz_bookings ((data->>'requestId')) WHERE data ? 'requestId'");
  // Migração idempotente de categorias antigas (0-5) para o catálogo v2 (0-9).
@@ -153,6 +155,51 @@ function publicRateLimit(req,route,max=12){
  if(publicWrites.size>5000){for(const [k,v] of publicWrites)if(v[v.length-1]<now-60000)publicWrites.delete(k);}
 }
 
+async function changePassword(b,actor,target){
+ requireAccess(actor,'panels.manage');
+ const pw=validateStaffPassword(b.password);
+ if(pw.length<12)bad('A nova palavra-passe deve ter pelo menos 12 caracteres');
+ if(typeof b.currentPassword!=='string'||b.currentPassword.length>160)bad('Confirma a palavra-passe actual do administrador');
+ return tx(async db=>{
+  const owner=(await db.query('SELECT password_hash FROM ipz_staff_users WHERE email=$1 FOR UPDATE',[OWNER_EMAIL])).rows[0];
+  if(!(owner?.password_hash?verifyPassword(b.currentPassword,owner.password_hash):safeCompare(b.currentPassword,passwords[OWNER_EMAIL].password)))bad('Palavra-passe actual incorrecta',403);
+  const q=await db.query('UPDATE ipz_staff_users SET password_hash=$2 WHERE email=$1 RETURNING email',[target,hashPassword(pw)]);
+  if(!q.rows.length)bad('Utilizador não encontrado',404);
+  await db.query('DELETE FROM ipz_sessions WHERE email=$1',[target]);
+  await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,new_status) VALUES($1,$2,$3,$4,$5)',[actor.email,actor.role,'password',target,'Credencial alterada']);
+  return {ok:true};
+ });
+}
+const saleSizes={1:['38','39','40','41','42','43'],2:['S','M','L','XL']};
+async function physicalSale(b,actor){
+ const requestId=cut(b.requestId,80),method=b.method;
+ if(!/^[a-f0-9-]{36}$/i.test(requestId)||!['cash','card','mpesa','emola','transfer'].includes(method))bad('Dados de venda inválidos');
+ if(!Array.isArray(b.items)||!b.items.length||b.items.length>30)bad('Selecciona produtos');
+ const phone=cut(b.cp,24);if(phone&&!phoneValid(phone))bad('Telefone inválido');
+ const entries=b.items.map(x=>({id:cut(x.id,60),sz:cut(x.sz,16),color:cut(x.color,50),q:Number(x.q)}));
+ if(entries.some(x=>!x.id||!Number.isInteger(x.q)||x.q<1||x.q>100)||entries.reduce((n,x)=>n+x.q,0)>100)bad('Quantidade inválida');
+ return tx(async db=>{
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['ipz-order-'+requestId]);
+  const old=(await db.query("SELECT data FROM ipz_orders WHERE data->>'requestId'=$1",[requestId])).rows[0];
+  if(old){if(old.data.channel!=='physical'||old.data.soldBy!==actor.email)bad('Pedido duplicado',409);return old.data;}
+  const products=new Map();
+  for(const id of [...new Set(entries.map(x=>x.id))].sort()){
+   const p=(await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[id])).rows[0]?.data;
+   if(!p||p.deleted||!Number.isFinite(p.p)||p.p<0||!Number.isInteger(p.s)||p.s<0)bad('Produto indisponível',409);
+   products.set(id,p);
+  }
+  const items=entries.map(x=>{const p=products.get(x.id),sizes=saleSizes[p.c]||[],colors=p.colors||[];
+   if(sizes.length?!sizes.includes(x.sz):!!x.sz)bad('Selecciona um tamanho válido para '+p.n);
+   if(colors.length?!colors.includes(x.color):!!x.color)bad('Selecciona uma cor válida para '+p.n);
+   if(p.s<x.q)bad('Stock insuficiente para '+p.n,409);p.s-=x.q;
+   return {...x,n:p.n,u:p.p,t:Math.round(p.p*x.q*100)/100};});
+  const total=Math.round(items.reduce((n,x)=>n+x.t,0)*100)/100;
+  const order={ref:ref('PED'),requestId,at:new Date().toISOString(),cn:cut(b.cn,120)||'Cliente presencial',cp:phone?normalizePhone(phone):'',ce:'',dl:'pick',pm:method,pay:'Pago',manualReceived:total,total,st:'Entregue',ap:true,inventoryCommitted:true,channel:'physical',soldBy:actor.email,items};
+  for(const [id,p] of products)await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[id,JSON.stringify(p)]);
+  await db.query('INSERT INTO ipz_orders(ref,data) VALUES($1,$2::jsonb)',[order.ref,JSON.stringify(order)]);
+  await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,new_status) VALUES($1,$2,$3,$4,$5)',[actor.email,actor.role,'physical-sale',order.ref,'Venda presencial registada']);return order;
+ });
+}
 async function submitWhatsAppOrder(b,req){
  const input=Array.isArray(b.items)?b.items:[];
  if(!input.length||input.length>30)bad('Carrinho inválido');
@@ -175,7 +222,7 @@ async function submitWhatsAppOrder(b,req){
  return tx(async db=>{
   await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['ipz-order-'+requestId]);
   const old=await db.query("SELECT data FROM ipz_orders WHERE data->>'requestId'=$1 LIMIT 1",[requestId]);
-  if(old.rows.length)return old.rows[0].data;
+  if(old.rows.length){if(old.rows[0].data.channel==='physical')bad('Pedido duplicado',409);return old.rows[0].data;}
   const normalized=[];
   for(const it of entries.values()){
    const result=await db.query('SELECT data FROM ipz_products WHERE id=$1',[it.id]);
@@ -297,6 +344,7 @@ async function modifyRecord(c,payload,actor={email:'system',role:'system'}){retu
    if(c==='orders'){
     if(!ordersStatuses.includes(patch.st))bad('Estado de compra inválido');
     if(current.st!==patch.st){
+      if(current.channel==='physical')bad('Venda presencial concluída: alterações exigem um processo de devolução.',409);
       if(current.channel==='whatsapp'){
        const had=!!current.inventoryCommitted,will=patch.st==='Entregue';
        if(had!==will){
@@ -417,7 +465,7 @@ async function excelReport(res,start,until,filename,reportLabel){
  const summary=sheet('Resumo',['Indicador','Valor'],stats,[51,73]);summary.getColumn(2).alignment={vertical:'middle',wrapText:true};
  summary.getCell(7,2).numFmt='#,##0.00 "MT"';
  const date=x=>x?new Date(x).toISOString().replace('T',' ').slice(0,16):'';
- const so=sheet('Compras',['Referência','Criada em (UTC)','Cliente','Telefone','Email','Estado','Pagamento','Canal','Entrega','Endereço','Total estimado MT','Itens'],O.map(x=>[x.ref,date(x.at),x.cn,x.cp,x.ce,x.st,x.pay,x.pm,x.dl,x.a,Number(x.total)||0,(x.items||[]).map(i=>`${i.q}x ${i.n}${i.sz?' ['+i.sz+']':''}${i.color?' [Cor: '+i.color+']':''}`).join('; ')]),[22,22,26,18,30,20,22,14,16,32,17,65]);so.getColumn(11).numFmt='#,##0.00 "MT"';
+ const so=sheet('Compras',['Referência','Criada em (UTC)','Cliente','Telefone','Email','Estado','Pagamento','Canal','Entrega','Endereço','Total estimado MT','Itens'],O.map(x=>[x.ref,date(x.at),x.cn,x.cp,x.ce,x.st,x.pay,x.channel==='physical'?'Presencial · '+x.pm:x.pm,x.dl,x.a,Number(x.total)||0,(x.items||[]).map(i=>`${i.q}x ${i.n}${i.sz?' ['+i.sz+']':''}${i.color?' [Cor: '+i.color+']':''}`).join('; ')]),[22,22,26,18,30,20,22,14,16,32,17,65]);so.getColumn(11).numFmt='#,##0.00 "MT"';
  sheet('Reservas',['Referência','Criada em (UTC)','Campo','Data reservada','Hora','Cliente','B.I.','Pagamento','Telefone / carteira','Preço (MT)','Estado'],B.map(x=>[x.ref,date(x.at),x.court,x.date,x.time,x.cn,x.bi||'',x.pm||'',x.cp||'',Number(x.price)||0,x.st]),[24,23,18,20,13,28,24,18,23,17,18]);
  sheet('Mensagens',['Referência','Criada em (UTC)','Nome','Email','Mensagem','Lida'],M.map(x=>[x.ref,date(x.at),x.n,x.e,x.m,x.rd?'Sim':'Não']),[24,23,28,35,70,14]);
  const sp=sheet('Produtos',['ID','Nome','Categoria','Preço MT','Stock','Publicado','Imagens','Cores'],P.map(x=>[x.id,x.n,categoryNames[x.c]||'',Number(x.p)||0,Number(x.s)||0,x.pub!==false?'Sim':'Não',(x.images||[]).length,(x.colors||[]).join(", ")]),[22,47,26,20,16,16,15,35]);sp.getColumn(4).numFmt='#,##0.00 "MT"';
@@ -517,7 +565,7 @@ async function manualPayment(b,actor){
  if(!['orders','bookings'].includes(b.kind)||!/^\w+-[A-Za-z0-9]+$/.test(String(b.ref||'')))bad('Referência inválida');
  return tx(async db=>{const table=recordTables[b.kind],q=await db.query(`SELECT data FROM ${table} WHERE ref=$1 FOR UPDATE`,[b.ref]);if(!q.rows.length)bad('Registo inexistente',404);
  const d=q.rows[0].data,total=Number(b.kind==='orders'?d.total:d.price);if(!validPayment(b.received,total))bad('Valor recebido inválido');
- const previous=Number(d.manualReceived)||0;await db.query(`UPDATE ${table} SET data=$2::jsonb WHERE ref=$1`,[b.ref,JSON.stringify({...d,manualReceived:b.received})]);
+ if(d.channel==='physical'&&b.received!==total)bad('Venda presencial paga: utiliza um processo de devolução.',409);const previous=Number(d.manualReceived)||0;await db.query(`UPDATE ${table} SET data=$2::jsonb WHERE ref=$1`,[b.ref,JSON.stringify({...d,manualReceived:b.received})]);
  await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,previous_status,new_status) VALUES($1,$2,$3,$4,$5,$6)',[actor.email,actor.role,'manual-payment',b.ref,String(previous),String(b.received)]);return {ok:true};});
 }
 
@@ -569,7 +617,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
    const predefined=Object.hasOwn(passwords,email)?passwords[email]:null;
    const userResult=await pool.query('SELECT email,name,password_hash,panels,active FROM ipz_staff_users WHERE email=$1',[email]);
    const user=userResult.rows[0];
-   const valid=!!(predefined?safeCompare(b.password||'',predefined.password):(user?.active&&user?.password_hash&&verifyPassword(b.password||'',user.password_hash)));
+   const valid=!!(user?.password_hash?verifyPassword(b.password,user.password_hash):predefined?safeCompare(b.password,predefined.password):false);
    if(!valid||(!predefined&&!user?.panels?.length)){prev.n++;if(prev.n>=5){prev.n=0;prev.until=Date.now()+15*60000;}attempts.set(ip,prev);return error(res,401,'Email ou palavra-passe inválidos');}
    if(user&&user.active===false)return error(res,403,'Conta desactivada');
    const role=predefined?.role||'colaborador';const activePanel=email===OWNER_EMAIL?'admin':user?.panels?.[0]||'recepcao';
@@ -602,6 +650,9 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   if(r==='/api/admin/products/snapshot'&&m==='GET'){requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true),categories:await categories()});}
   if(r==='/api/admin/operations'&&m==='GET'){requireAccess(s,'panels.manage');return json(res,200,await operations());}
   if(r==='/api/admin/manual-payment'&&m==='POST'){requireAccess(s,'panels.manage');return json(res,200,await manualPayment(await parse(req),s));}
+  if(r==='/api/admin/password'&&m==='POST'){requireAccess(s,'panels.manage');const b=await parse(req);const target=b.email?validateStaffEmail(cut(b.email,200).toLowerCase()):OWNER_EMAIL;return json(res,200,await changePassword(b,s,target),target===OWNER_EMAIL?{'Set-Cookie':setCookie('',true)}:{});}
+  if(r==='/api/admin/physical-sale'&&m==='POST'){requireAccess(s,'sales.create');return json(res,201,{item:await physicalSale(await parse(req),s)});}
+  if(r==='/api/admin/sale-products'&&m==='GET'){requireAccess(s,'sales.create');const docs=await snapshot('products',true);return json(res,200,{items:docs.map(({data:p})=>({id:p.id,n:p.n,p:p.p,s:p.s,c:p.c,colors:p.colors||[]}))});}
   // Troca de painel: apenas entre perfis atribuídos ao próprio utilizador.
   if(r==='/api/admin/switch-panel'&&m==='POST'){
    const b=await parse(req),id=cut(b.panelId,80);
@@ -611,7 +662,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
    return json(res,200,publicSessionInfo(await session(req)));
   }
   if(r==='/api/admin/panels'&&m==='GET'){
-   requireAccess(s,'panels.manage');const users=await pool.query('SELECT email,name,panels,active FROM ipz_staff_users ORDER BY email');
+   requireAccess(s,'panels.manage');const users=await pool.query('SELECT email,name,panels,active FROM ipz_staff_users WHERE email<>$1 ORDER BY email',[OWNER_EMAIL]);
    return json(res,200,{panels:await allPanels(),users:users.rows});
   }
   if(r==='/api/admin/panels'&&m==='POST'){
@@ -663,7 +714,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
     if(!name||!panels.length||panels.length>15)bad('Atribui pelo menos um painel');
     const found=await pool.query('SELECT id FROM ipz_access_panels WHERE id=ANY($1::text[])',[panels]);if(found.rows.length!==panels.length)bad('Painel inválido');
     if(email===RECEPTION_EMAIL&&(!panels.length||b.active===false))bad('Não podes desactivar a conta base da Recepção');
-    const pw=String(b.password||'');if(pw)validateStaffPassword(pw);
+    const pw=String(b.password||'');if(pw)bad('Utiliza a opção Reset de palavra-passe');
     const q=await pool.query('UPDATE ipz_staff_users SET name=$2,panels=$3,active=$4,password_hash=CASE WHEN $5::text IS NULL THEN password_hash ELSE $5 END WHERE email=$1 RETURNING email',[email,name,panels,b.active!==false,pw?hashPassword(pw):null]);
     if(!q.rows.length)return error(res,404,'Utilizador não encontrado');
     await pool.query('DELETE FROM ipz_sessions WHERE email=$1',[email]);return json(res,200,{ok:true});
@@ -806,7 +857,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
  }
  if(m!=='GET'&&m!=='HEAD')return error(res,405,'Método não permitido');
  const file=r==='/'?'index.html':decodeURIComponent(r.slice(1));
- if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','admin-unified.css','operations-v50.js','operations-v50.css','admin-mobile.js','admin-mobile.css','politicas.html','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
+ if(!['index.html','admin.html','script.js','styles.css','redesign.css','animations.css','animations.js','community.js','community.css','admin-enhancements.css','booking-v7.css','admin-ui.css','admin-ui.js','admin-calendar.js','admin-calendar.css','admin-panels.js','admin-panels.css','admin-status.css','admin-unified.css','operations-v50.js','operations-v50.css','admin-mobile.js','admin-mobile.css','admin-sales.js','politicas.html','monthly-reports.css','whatsapp-shop.css','booking-whatsapp.css','logo-theme.css','ipz-icons.js','ipz-icons.css','idpz-logo-white.png','court.svg','padel-balls.svg','favicon.ico'].includes(file))return error(res,404,'Ficheiro não encontrado');
  const abs=path.resolve(ROOT,file);fs.stat(abs,(e,info)=>{if(e||!info.isFile())return error(res,404,'Ficheiro não encontrado');
   res.writeHead(200,{'Content-Type':mime[path.extname(abs)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY',...(file==='admin.html'?{'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store'}:{}),'Cache-Control':file==='admin.html'?'no-store':/\.(?:html|js|css)$/.test(file)?'no-cache, must-revalidate':'public, max-age=600'});
   if(m==='HEAD')return res.end();fs.createReadStream(abs).pipe(res);
