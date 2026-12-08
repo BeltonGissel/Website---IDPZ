@@ -87,7 +87,7 @@ assert(community.includes('ipz-tournament-cover')&&community.includes('data-tour
 console.log('OK: V38 — galeria editorial, capas de torneios e criação restrita aos painéis.');
 // V47: static regression checks for catalog removal and unified admin styles.
 const unified=fs.readFileSync('admin-unified.css','utf8');
-assert(adminPage.includes('admin-unified.css?v=48'));
+assert(adminPage.includes('admin-unified.css?v=54'));
 assert(client.includes('data-delete-product'));
 assert(client.includes("method:'DELETE'"));
 assert(server.includes("requireAccess(s,'products.edit')"));
@@ -106,7 +106,7 @@ assert.throws(()=>normalize48(['']));assert.throws(()=>normalize48(Array(31).fil
 assert(server.includes('CREATE TABLE IF NOT EXISTS ipz_categories'));
 assert(server.includes("requireAccess(s,'products.edit');const b=await parse(req),name="));
 assert(server.includes('categories:await categories()'));
-assert(server.includes('product.colors.includes(it.color)'));
+assert(server.includes('validateVariant(product,it)'));
 assert(client.includes('data-color=')&&client.includes('color:x.color')&&client.includes('data-pf=')&&client.includes('|colors'));
 assert(client.includes('category-form')&&unified.includes('select:hover:not(:disabled)'));
 console.log('OK: V48 — validação de cores e verificações estáticas de categorias, pedidos e dropdowns.');
@@ -138,7 +138,7 @@ console.log('OK: V50 — validações de horário e pagamento; verificações es
 const ops51=fs.readFileSync('operations-v50.js','utf8');
 assert(client.includes('window.IPZOperations.render(el,request,function()'));
 assert(!/\bAH\b/.test(ops51));
-assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=53'));
+assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=54'));
 assert(server.includes("requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true)"));
 assert(server.includes(`privateCatalog?"":" AND data->>'pub' IS DISTINCT FROM 'false'"`));
 assert(client.includes('var PR=[], catalogReady=false'));
@@ -168,8 +168,13 @@ console.log('OK: V52 mobile navigation assets, permission-aware links and app sh
 assert(server.includes("requireAccess(s,'sales.create');return json(res,201"));
 assert(server.includes("requireAccess(s,'panels.manage');const b=await parse(req);const target="));
 assert(server.includes("user?.password_hash?verifyPassword"));
-assert(adminPage.includes('admin-sales.js?v=53')&&!html.includes('admin-sales.js'));
+assert(adminPage.includes('admin-sales.js?v=54')&&!html.includes('admin-sales.js'));
 const saleCode=server.slice(server.indexOf('const saleSizes='),server.indexOf('async function submitWhatsAppOrder'))+';physicalSale';
 let stock53=3,orders53=[],audit53=0;
 const sale53=v50vm.runInNewContext(saleCode,{cut:(v,n)=>String(v??'').trim().slice(0,n),bad:(m)=>{throw Error(m)},phoneValid:()=>true,normalizePhone:x=>x,ref:()=> 'PED-TEST',tx:async fn=>{let pending=stock53;const result=await fn({query:async(sql,args)=>{if(sql.includes('SELECT data FROM ipz_orders'))return {rows:orders53.map(data=>({data}))};if(sql.includes('SELECT data FROM ipz_products'))return {rows:[{data:{id:'P1',n:'Raquete',p:100,s:stock53,c:0,colors:[]}}]};if(sql.startsWith('UPDATE ipz_products'))pending=JSON.parse(args[1]).s;if(sql.startsWith('INSERT INTO ipz_orders'))orders53.push(JSON.parse(args[1]));if(sql.startsWith('INSERT INTO ipz_audit_log'))audit53++;return {rows:[]};}});stock53=pending;return result;}});
 (async()=>{const input={requestId:'12345678-1234-1234-1234-123456789012',method:'cash',items:[{id:'P1',q:2,sz:'',color:''}]},actor={email:'test@idpz.com',role:'admin'};const result=await sale53(input,actor);assert.equal(result.total,200);assert.equal(result.manualReceived,200);assert.equal(stock53,1);await sale53(input,actor);assert.equal(stock53,1);assert.equal(orders53.length,1);assert.equal(audit53,1);orders53=[];await assert.rejects(()=>sale53({...input,items:[{id:'P1',q:2}]},actor),/Stock insuficiente/);assert.equal(stock53,1);console.log('OK: V53 — venda simulada, stock, pagamento, repetição e permissões estáticas.');})().catch(e=>{console.error(e);process.exitCode=1});
+// V54: stock por combinação e fecho no dia 15.
+const v54=v50vm.runInNewContext(server.slice(server.indexOf('const saleSizes='),server.indexOf('async function physicalSale'))+';({normalizeVariants,variantStock,moveStock,validateVariant})',{bad:m=>{throw Error(m)}});
+const p54={n:'Teste',s:5,sizes:['42','43'],colors:['Preto'],variants:v54.normalizeVariants([{sz:'42',color:'Preto',q:2},{sz:'43',color:'Preto',q:3}])};
+assert.equal(v54.variantStock(p54,{sz:'42',color:'Preto'}),2);assert.throws(()=>v54.moveStock(p54,{sz:'42',color:'Preto'},-3));v54.moveStock(p54,{sz:'42',color:'Preto'},-2);assert.equal(p54.s,3);v54.moveStock(p54,{sz:'42',color:'Preto'},1);assert.equal(p54.s,4);assert.throws(()=>v54.normalizeVariants([{sz:'42',color:'Preto',q:1},{sz:'42',color:'preto',q:1}]));
+const cycle54=v50vm.runInNewContext(server.slice(server.indexOf('const MONTH_ZONE='),server.indexOf('async function excelReport'))+';({cycleParts,monthlyWindow})');assert.equal(cycle54.cycleParts(new Date('2026-12-14T21:59:59Z')).month,11);assert.equal(cycle54.cycleParts(new Date('2026-12-14T22:00:00Z')).month,12);assert.equal(cycle54.monthlyWindow(2026,12).end.toISOString(),'2027-01-14T22:00:00.000Z');assert(client.includes('ORD.filter(ipzCreatedThisMonth)')&&client.includes('BKG.filter(ipzCreatedThisMonth)'));assert(server.includes("requireAccess(s,'panels.manage');const b=await parse(req);if(typeof b.price"));assert(client.includes('258863987584'));console.log('OK: V54 — variantes, movimentos de stock isolados, fronteira mensal de Maputo e rotas estáticas.');
