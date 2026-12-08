@@ -87,7 +87,7 @@ assert(community.includes('ipz-tournament-cover')&&community.includes('data-tour
 console.log('OK: V38 — galeria editorial, capas de torneios e criação restrita aos painéis.');
 // V47: static regression checks for catalog removal and unified admin styles.
 const unified=fs.readFileSync('admin-unified.css','utf8');
-assert(adminPage.includes('admin-unified.css?v=56'));
+assert(adminPage.includes('admin-unified.css?v=57'));
 assert(client.includes('data-delete-product'));
 assert(client.includes("method:'DELETE'"));
 assert(server.includes("requireAccess(s,'products.edit')"));
@@ -205,3 +205,11 @@ assert(server.includes('/api/admin/whatsapp-number')&&server.includes('whatsappN
 assert(fs.readFileSync('script.js','utf8').includes('data-current-state')&&fs.readFileSync('script.js','utf8').includes('/api/admin/notifications?limit=5'));
 assert(fs.readFileSync('operations-v50.js','utf8').includes('/api/admin/customer-history'));
 console.log('OK: V56 — verificações estáticas de notificações, histórico, estados e WhatsApp.');
+
+// V57: selection palette and preserved PostgreSQL hotfix.
+const css57=fs.readFileSync('admin-unified.css','utf8');
+assert(css57.includes('button[aria-pressed="true"]:hover'));
+assert(css57.includes('background:#CFF902!important; border-color:#CFF902!important'));
+assert(css57.includes('button[data-current-state="true"][aria-pressed="false"]'));
+assert(!server.includes('END; $$ LANGUAGE plpgsql'));
+console.log('OK: V57 — selection palette and PostgreSQL hotfix checks.');
