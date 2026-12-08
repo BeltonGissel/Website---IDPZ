@@ -133,3 +133,23 @@ assert(server.includes("requireAccess(s,'panels.manage');return json(res,200,awa
 assert(server.includes("requireAccess(s,'panels.manage');return json(res,200,await manualPayment"));
 assert(adminPage.includes('operations-v50.js')&&!html.includes('operations-v50.js'));
 console.log('OK: V50 — validações de horário e pagamento; verificações estáticas de acesso.');
+
+// V51: regression checks for private catalog, operations dependency injection and URL reference integrity.
+const ops51=fs.readFileSync('operations-v50.js','utf8');
+assert(client.includes('window.IPZOperations.render(el,request,function()'));
+assert(!/\bAH\b/.test(ops51));
+assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=51'));
+assert(server.includes("requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true)"));
+assert(server.includes(`privateCatalog?"":" AND data->>'pub' IS DISTINCT FROM 'false'"`));
+assert(client.includes('var PR=[], catalogReady=false'));
+assert(!client.includes('[por confirmar]'));
+assert(server.includes('{...patch,ref:id}'));
+assert(server.includes('current.manualReceived||0)>(end-start)*bookingPrice'));
+assert(client.includes('if(!active||busyPoll)return'));
+assert(ops51.includes('{tab,query:search.value}'));
+assert(server.includes('if(!validDay(date)||(court'));
+assert(server.includes('futureSlot(date,start)?courts.filter'));
+// Execute the actual snapshot function with an isolated database mock, verifying SQL visibility constraints.
+const sql51=[];
+const snapshot51=v50vm.runInNewContext(server.slice(server.indexOf('async function snapshot('),server.indexOf('async function getDoc('))+';snapshot',{recordTables:{products:'ipz_products'},pool:{query:async sql=>{sql51.push(sql);return {rows:[]}}},publicProduct:x=>x});
+(async()=>{await snapshot51('products');await snapshot51('products',true);assert(sql51[0].includes("data->>'pub' IS DISTINCT FROM 'false'"));assert(!sql51[1].includes("data->>'pub'"));assert(sql51.every(x=>x.includes("data->>'deleted' IS DISTINCT FROM 'true'")));console.log('OK: V51 — catálogo público/privado (SQL simulado), integração Operações e regressões estáticas.');})().catch(e=>{console.error(e);process.exitCode=1});
