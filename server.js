@@ -27,6 +27,7 @@ function productColors(value){if(!Array.isArray(value)||value.length>30)bad('Ind
 const courts=['Campo 1','Campo 2','Campo 3','Campo 4'];
 const times=Array.from({length:17},(_,i)=>String(i+6).padStart(2,'0')+':00');
 const defaultBookingPrice=1700;
+async function whatsappNumber(db=pool){const r=await db.query("SELECT value FROM ipz_settings WHERE key='whatsapp_number'");return String(r.rows[0]?.value??258863987584);}
 async function bookingRate(db=pool){const r=await db.query("SELECT value FROM ipz_settings WHERE key='booking_rate'");return Number(r.rows[0]?.value??defaultBookingPrice);}
 const normalizePhone=v=>'+258'+String(v||'').replace(/\D/g,'').replace(/^258/,'');
 const phoneValid=(v,method)=>{const n=normalizePhone(v);return method==='emola'?/^\+2588[67]\d{7}$/.test(n):method==='mpesa'?/^\+2588[45]\d{7}$/.test(n):/^\+2588\d{8}$/.test(n);};
@@ -128,6 +129,41 @@ async function boot(){
  WHERE NOT (data ? 'categoryVersion')
    AND (data->>'c') ~ '^[0-5]$'`);
  for(const p of catalog)await pool.query('INSERT INTO ipz_products(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO NOTHING',[p.id,JSON.stringify({...p,pub:true})]);
+ await pool.query(`CREATE TABLE IF NOT EXISTS ipz_notifications (id BIGSERIAL PRIMARY KEY, happened_at TIMESTAMPTZ NOT NULL DEFAULT now(), scope TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL);
+ CREATE OR REPLACE FUNCTION ipz_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
+ DECLARE j jsonb; oldj jsonb; d jsonb; label text; scope text; summary text; details text; ident text;
+ BEGIN
+ IF TG_OP='DELETE' THEN j=to_jsonb(OLD); ELSE j=to_jsonb(NEW); END IF;
+ IF TG_OP='UPDATE' THEN oldj=to_jsonb(OLD); IF j=oldj THEN RETURN NEW; END IF; END IF;
+ d=COALESCE(j->'data','{}'::jsonb); ident=COALESCE(j->>'ref',j->>'id','');
+ CASE TG_TABLE_NAME
+ WHEN 'ipz_orders' THEN scope='orders.view'; label=CASE WHEN d->>'channel'='physical' THEN 'Venda presencial' ELSE 'Compra online' END;
+ WHEN 'ipz_bookings' THEN scope='bookings.view'; label='Reserva';
+ WHEN 'ipz_messages' THEN scope='messages.view'; label='Mensagem';
+ WHEN 'ipz_products' THEN scope='products.view'; label='Produto';
+ WHEN 'ipz_categories' THEN scope='products.view'; label='Categoria';
+ WHEN 'ipz_gallery' THEN scope='gallery.view'; label='Galeria';
+ WHEN 'ipz_tournaments' THEN scope='tournaments.view'; label='Torneio';
+ WHEN 'ipz_tournament_photos' THEN scope='tournaments.view'; label='Fotografia de torneio';
+ WHEN 'ipz_court_blocks' THEN scope='calendar.view'; label='Bloqueio de campo';
+ WHEN 'ipz_audit_log' THEN scope='panels.manage'; label='Actividade: '||COALESCE(j->>'entity_type','');
+ ELSE scope='panels.manage'; label='Administração'; END CASE;
+ summary=label||CASE TG_OP WHEN 'INSERT' THEN ' registado(a)' WHEN 'UPDATE' THEN ' actualizado(a)' ELSE ' removido(a)' END;
+ IF TG_TABLE_NAME='ipz_products' AND TG_OP='UPDATE' AND COALESCE(d->>'s','') ~ '^[0-9]+$' AND (d->>'s')::numeric<=3 AND COALESCE(oldj->'data'->>'s','') IS DISTINCT FROM d->>'s' THEN summary=CASE WHEN (d->>'s')::numeric=0 THEN 'Stock esgotado: ' ELSE 'Stock reduzido: ' END||COALESCE(d->>'n','Produto'); END IF;
+ IF TG_TABLE_NAME='ipz_messages' AND TG_OP='INSERT' THEN summary=COALESCE(NULLIF(d->>'n',''),'Cliente')||' enviou uma mensagem'; END IF;
+ IF TG_TABLE_NAME='ipz_audit_log' AND j->>'entity_type' IN ('orders','bookings','physical-sale') THEN RETURN NEW; END IF;
+ IF TG_TABLE_NAME='ipz_audit_log' THEN details=concat_ws(' | ',j->>'entity_ref',j->>'previous_status',j->>'new_status');
+ ELSIF TG_TABLE_NAME='ipz_messages' THEN details=concat_ws(' | ',ident,d->>'n',d->>'e',d->>'m');
+ ELSIF TG_TABLE_NAME IN ('ipz_orders','ipz_bookings') THEN details=concat_ws(' | ',ident,d->>'cn',d->>'st',d->>'date',d->>'court',d->>'total',d->>'price', (SELECT string_agg(concat_ws(' × ',x->>'q',x->>'n'), ', ') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d->'items')='array' THEN d->'items' ELSE '[]'::jsonb END) x));
+ ELSE details=concat_ws(' | ',ident,d->>'n',d->>'name',j->>'name',j->>'caption',d->>'s'); END IF;
+ INSERT INTO ipz_notifications(scope,title,detail) VALUES(scope,left(summary,180),left(COALESCE(details,''),4000));
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
+ END; $$ LANGUAGE plpgsql`);
+ for(const table of ['ipz_orders','ipz_bookings','ipz_messages','ipz_products','ipz_categories','ipz_gallery','ipz_tournaments','ipz_tournament_photos','ipz_court_blocks','ipz_audit_log','ipz_access_panels','ipz_staff_users']){
+ await pool.query('DROP TRIGGER IF EXISTS ipz_notify_event ON '+table);
+ await pool.query('CREATE TRIGGER ipz_notify_event AFTER INSERT OR UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION ipz_notify_change()');
+ }
+
 }
 
 function publicProduct(item){
@@ -332,7 +368,7 @@ async function submitBooking(b){
    if(await blockConflicts(db,date,court,from,to))bad('O campo está indisponível devido a um bloqueio operacional.',409);
    {
      const bookingPrice=await bookingRate(db);
-     const item={ref:ref('RES'),requestId,at:new Date().toISOString(),court,date,time,endTime,cn:name,bi,cp:normalizePhone(phone),channel:'whatsapp',contactWhatsApp:'+258 86 398 7584',duration,price:(duration/60)*bookingPrice,pay:'A combinar pelo WhatsApp',payAuto:false,st:'Pendente'};
+     const item={ref:ref('RES'),requestId,at:new Date().toISOString(),court,date,time,endTime,cn:name,bi,cp:normalizePhone(phone),channel:'whatsapp',contactWhatsApp:await whatsappNumber(db),duration,price:(duration/60)*bookingPrice,pay:'A combinar pelo WhatsApp',payAuto:false,st:'Pendente'};
      await db.query('INSERT INTO ipz_bookings(ref,court,booking_date,booking_time,status,data) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[item.ref,court,date,time,item.st,JSON.stringify(item)]);
      return item;
    }
@@ -572,7 +608,7 @@ async function operations(){
  pool.query('SELECT happened_at,actor_email,entity_type,entity_ref,previous_status,new_status FROM ipz_audit_log ORDER BY happened_at DESC LIMIT 300')]);
  const records=[...orders.rows.map(x=>({kind:'orders',...x})),...bookings.rows.map(x=>({kind:'bookings',...x}))].map(({kind,ref,data:d})=>({kind,ref,name:d.cn||'',phone:d.cp||'',date:d.at||'',status:d.st,amount:Number(kind==='orders'?d.total:d.price)||0,received:Number(d.manualReceived)||0}));
  const stock=products.rows.map(({id,data:d})=>({id,name:d.n,stock:Number(d.s)||0,published:d.pub!==false}));
- return {records,stock,audit:audit.rows,limit:2000,bookingRate:await bookingRate()};
+ return {records,stock,audit:audit.rows,limit:2000,bookingRate:await bookingRate(),whatsappNumber:await whatsappNumber()};
 }
 function validPayment(value,total){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=total&&Math.abs(value*100-Math.round(value*100))<0.000001;}
 async function manualPayment(b,actor){
@@ -609,6 +645,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   }
 
   if(r==='/api/tournaments'&&m==='POST')return error(res,403,'A criação de torneios está disponível apenas nos painéis autorizados.');
+  if(r==='/api/whatsapp-number'&&m==='GET')return json(res,200,{number:await whatsappNumber()});
   if(r==='/api/booking-rate'&&m==='GET')return json(res,200,{price:await bookingRate()});
   if(r==='/api/availability'&&m==='GET'){const bookingPrice=await bookingRate();
    const date=u.searchParams.get('date')||'',court=u.searchParams.get('court')||'',start=u.searchParams.get('start')||'',end=u.searchParams.get('end')||'';
@@ -659,11 +696,23 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   if(r.startsWith('/api/submit/')&&m==='POST'){
    const c=r.split('/').pop(),b=await parse(req);let item;
    if(c==='orders')item=await submitWhatsAppOrder(b,req);else if(c==='bookings'){publicRateLimit(req,c,8);item=await submitBooking(b);}else if(c==='messages'){publicRateLimit(req,c,5);item=await submitMessage(b);}else return error(res,404,'Rota inexistente');
-   return json(res,201,{ok:true,item});
+   return json(res,201,{ok:true,item,...(c==='orders'||c==='bookings'?{whatsappNumber:await whatsappNumber()}: {})});
   }
   const s=await session(req);if(!s)return error(res,401,'Inicia sessão para aceder ao painel');
   if(r==='/api/admin/products/snapshot'&&m==='GET'){requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true),categories:await categories()});}
   if(r==='/api/admin/booking-rate'&&m==='POST'){requireAccess(s,'panels.manage');const b=await parse(req);if(typeof b.price!=='number'||!Number.isFinite(b.price)||b.price<=0||b.price>1000000||Math.abs(b.price*100-Math.round(b.price*100))>0.000001)bad('Preço inválido');await tx(async db=>{const prev=await bookingRate(db);await db.query("INSERT INTO ipz_settings(key,value) VALUES('booking_rate',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[b.price]);await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,previous_status,new_status) VALUES($1,$2,$3,$4,$5,$6)',[s.email,s.role,'booking-rate','global',String(prev),String(b.price)]);});return json(res,200,{price:b.price});}
+  if(r==='/api/admin/whatsapp-number'&&m==='POST'){requireAccess(s,'panels.manage');const b=await parse(req),number=String(b.number||'').replace(/[ +()-]/g,'');if(!/^2588[0-9]{8}$/.test(number))bad('Número moçambicano inválido');await tx(async db=>{const old=await whatsappNumber(db);await db.query("INSERT INTO ipz_settings(key,value) VALUES('whatsapp_number',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[number]);await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,previous_status,new_status) VALUES($1,$2,$3,$4,$5,$6)',[s.email,s.role,'whatsapp','global',old,number]);});return json(res,200,{number});}
+  if(r==='/api/admin/notifications'&&m==='GET'){
+   const scopes=[...PERMISSION_KEYS,'panels.manage'].filter(k=>hasAccess(s,k));
+   const limit=Math.min(100,Math.max(1,Number(u.searchParams.get('limit'))||5));
+   const before=u.searchParams.get('before');if(before&&!/^\d{1,18}$/.test(before))bad('Cursor inválido');
+   const q=await pool.query('SELECT id,happened_at,scope,title,detail FROM ipz_notifications WHERE scope=ANY($1::text[]) AND ($2::bigint IS NULL OR id<$2::bigint) ORDER BY id DESC LIMIT $3',[scopes,before||null,Math.floor(limit)]);return json(res,200,{items:q.rows});
+  }
+  if(r==='/api/admin/customer-history'&&m==='GET'){
+   requireAccess(s,'panels.manage');const phone=u.searchParams.get('phone')||'';if(!/^\d{7,15}$/.test(phone))bad('Contacto inválido');
+   const q=await pool.query("SELECT ref,data FROM ipz_orders WHERE regexp_replace(regexp_replace(COALESCE(data->>'cp',''),'[^0-9]','','g'),'^258(?=8[0-9]{8}$)','')=$1 ORDER BY created_at DESC",[phone]);
+   return json(res,200,{items:q.rows.map(({ref,data:d})=>({ref,date:d.at,status:d.st,total:d.total,items:d.items||[]}))});
+  }
   if(r==='/api/admin/operations'&&m==='GET'){requireAccess(s,'panels.manage');return json(res,200,await operations());}
   if(r==='/api/admin/manual-payment'&&m==='POST'){requireAccess(s,'panels.manage');return json(res,200,await manualPayment(await parse(req),s));}
   if(r==='/api/admin/password'&&m==='POST'){requireAccess(s,'panels.manage');const b=await parse(req);const target=b.email?validateStaffEmail(cut(b.email,200).toLowerCase()):OWNER_EMAIL;return json(res,200,await changePassword(b,s,target),target===OWNER_EMAIL?{'Set-Cookie':setCookie('',true)}:{});}
