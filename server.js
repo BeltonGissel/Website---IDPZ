@@ -26,7 +26,8 @@ async function categories(){return (await pool.query('SELECT id,name FROM ipz_ca
 function productColors(value){if(!Array.isArray(value)||value.length>30)bad('Indica até 30 cores');const out=[];for(const raw of value){if(typeof raw!=='string'||!raw.trim()||raw.trim().length>50)bad('Nome de cor inválido');const name=raw.trim();if(!out.some(x=>x.toLowerCase()===name.toLowerCase()))out.push(name);}return out;}
 const courts=['Campo 1','Campo 2','Campo 3','Campo 4'];
 const times=Array.from({length:17},(_,i)=>String(i+6).padStart(2,'0')+':00');
-const bookingPrice=1700;
+const defaultBookingPrice=1700;
+async function bookingRate(db=pool){const r=await db.query("SELECT value FROM ipz_settings WHERE key='booking_rate'");return Number(r.rows[0]?.value??defaultBookingPrice);}
 const normalizePhone=v=>'+258'+String(v||'').replace(/\D/g,'').replace(/^258/,'');
 const phoneValid=(v,method)=>{const n=normalizePhone(v);return method==='emola'?/^\+2588[67]\d{7}$/.test(n):method==='mpesa'?/^\+2588[45]\d{7}$/.test(n):/^\+2588\d{8}$/.test(n);};
 const ordersStatuses=['Por processar','Em preparação','Pronto','Entregue','Cancelado'];
@@ -92,7 +93,7 @@ async function session(req){return sessionInfo(req);}
 async function boot(){
  await pool.query(`CREATE TABLE IF NOT EXISTS ipz_categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS ipz_categories_name ON ipz_categories(lower(name));`);
  for(const [id,name] of baseCategories.entries())await pool.query('INSERT INTO ipz_categories(id,name) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,name]);
- await pool.query(`CREATE TABLE IF NOT EXISTS ipz_products (id TEXT PRIMARY KEY, data JSONB NOT NULL);
+ await pool.query(`CREATE TABLE IF NOT EXISTS ipz_settings (key TEXT PRIMARY KEY, value NUMERIC NOT NULL); CREATE TABLE IF NOT EXISTS ipz_products (id TEXT PRIMARY KEY, data JSONB NOT NULL);
  CREATE TABLE IF NOT EXISTS ipz_orders (ref TEXT PRIMARY KEY, data JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
  CREATE TABLE IF NOT EXISTS ipz_bookings (ref TEXT PRIMARY KEY, court TEXT NOT NULL, booking_date DATE NOT NULL, booking_time TEXT NOT NULL, status TEXT NOT NULL, data JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
  CREATE UNIQUE INDEX IF NOT EXISTS ipz_booking_slot_active ON ipz_bookings(court,booking_date,booking_time) WHERE status <> 'Cancelada';
@@ -171,6 +172,13 @@ async function changePassword(b,actor,target){
  });
 }
 const saleSizes={1:['38','39','40','41','42','43'],2:['S','M','L','XL']};
+function normalizeVariants(rows){
+ if(!Array.isArray(rows)||rows.length>400||!rows.length)bad('Indica entre 1 e 400 variantes');
+ const seen=new Set();return rows.map(r=>{const sz=String(r.sz??'').trim(),color=String(r.color??'').trim(),q=Number(r.q),key=JSON.stringify([sz.toLowerCase(),color.toLowerCase()]);if(sz.length>16||color.length>50||!Number.isSafeInteger(q)||q<0||q>1000000||seen.has(key))bad('Variante inválida ou repetida');seen.add(key);return {sz,color,q};});
+}
+function variantStock(p,it){if(!Array.isArray(p.variants))return Number(p.s);return p.variants.find(v=>v.sz===(it.sz||'')&&v.color===(it.color||''))?.q??0;}
+function moveStock(p,it,delta){if(Array.isArray(p.variants)){const v=p.variants.find(v=>v.sz===(it.sz||'')&&v.color===(it.color||''));if(!v||v.q+delta<0)bad('Stock insuficiente ou variante inexistente: '+p.n,409);v.q+=delta;p.s=p.variants.reduce((n,v)=>n+v.q,0);}else{if(p.s+delta<0)bad('Stock insuficiente para '+p.n,409);p.s+=delta;}return p;}
+function validateVariant(p,it){const sizes=p.sizes??saleSizes[p.c]??[],colors=p.colors||[];if(sizes.length?!sizes.includes(it.sz):!!it.sz)bad('Selecciona um tamanho válido para '+p.n);if(colors.length?!colors.includes(it.color):!!it.color)bad('Selecciona uma cor válida para '+p.n);if(Array.isArray(p.variants)&&!p.variants.some(v=>v.sz===(it.sz||'')&&v.color===(it.color||'')))bad('Combinação indisponível',409);}
 async function physicalSale(b,actor){
  const requestId=cut(b.requestId,80),method=b.method;
  if(!/^[a-f0-9-]{36}$/i.test(requestId)||!['cash','card','mpesa','emola','transfer'].includes(method))bad('Dados de venda inválidos');
@@ -188,10 +196,7 @@ async function physicalSale(b,actor){
    if(!p||p.deleted||!Number.isFinite(p.p)||p.p<0||!Number.isInteger(p.s)||p.s<0)bad('Produto indisponível',409);
    products.set(id,p);
   }
-  const items=entries.map(x=>{const p=products.get(x.id),sizes=saleSizes[p.c]||[],colors=p.colors||[];
-   if(sizes.length?!sizes.includes(x.sz):!!x.sz)bad('Selecciona um tamanho válido para '+p.n);
-   if(colors.length?!colors.includes(x.color):!!x.color)bad('Selecciona uma cor válida para '+p.n);
-   if(p.s<x.q)bad('Stock insuficiente para '+p.n,409);p.s-=x.q;
+  const items=entries.map(x=>{const p=products.get(x.id);validateVariant(p,x);moveStock(p,x,-x.q);
    return {...x,n:p.n,u:p.p,t:Math.round(p.p*x.q*100)/100};});
   const total=Math.round(items.reduce((n,x)=>n+x.t,0)*100)/100;
   const order={ref:ref('PED'),requestId,at:new Date().toISOString(),cn:cut(b.cn,120)||'Cliente presencial',cp:phone?normalizePhone(phone):'',ce:'',dl:'pick',pm:method,pay:'Pago',manualReceived:total,total,st:'Entregue',ap:true,inventoryCommitted:true,channel:'physical',soldBy:actor.email,items};
@@ -226,9 +231,9 @@ async function submitWhatsAppOrder(b,req){
   const normalized=[];
   for(const it of entries.values()){
    const result=await db.query('SELECT data FROM ipz_products WHERE id=$1',[it.id]);
-   if(!result.rows.length||result.rows[0].data.pub===false)bad('Produto indisponível: '+it.id,409);
+   if(!result.rows.length||result.rows[0].data.pub===false||result.rows[0].data.deleted)bad('Produto indisponível: '+it.id,409);
    const product=result.rows[0].data;
-   if((product.colors||[]).length?!product.colors.includes(it.color):!!it.color)bad('Selecciona uma cor disponível para '+product.n,409);
+   validateVariant(product,it);if(variantStock(product,it)<it.q)bad('Stock insuficiente para '+product.n,409);
    if([...entries.values()].filter(x=>x.id===it.id).reduce((sum,x)=>sum+x.q,0)>Number(product.s||0))bad('Stock insuficiente para '+product.n,409);
    if(!Number.isFinite(product.p)||product.p<0)bad('Preço inválido',400);
    normalized.push({id:it.id,n:product.n,sz:it.sz,color:it.color,q:it.q,u:product.p,t:product.p*it.q});
@@ -291,6 +296,7 @@ async function rescheduleBooking(id,body,actor){
   await lockBookingDates(db,[initial.rows[0].date,date]);
   const row=await db.query('SELECT data FROM ipz_bookings WHERE ref=$1 FOR UPDATE',[id]);if(!row.rows.length)bad('Reserva não encontrada',404);
   const current=row.rows[0].data;
+  const bookingPrice=await bookingRate(db);
   if(current.st==='Cancelada')bad('Para reagendar uma reserva cancelada, reactiva-a primeiro',409);
   if(current.date!==initial.rows[0].date)bad('Reserva alterada entretanto. Actualiza o calendário.',409);
   if(Number(current.manualReceived||0)>(end-start)*bookingPrice)bad('Ajusta o valor recebido antes de reduzir o preço da reserva.',409);
@@ -325,7 +331,8 @@ async function submitBooking(b){
    if(entries.some(x=>x.court===court&&bookingOverlaps({...x.data,time:x.booking_time},from,to)))bad('O campo seleccionado já está ocupado neste período.',409);
    if(await blockConflicts(db,date,court,from,to))bad('O campo está indisponível devido a um bloqueio operacional.',409);
    {
-     const item={ref:ref('RES'),requestId,at:new Date().toISOString(),court,date,time,endTime,cn:name,bi,cp:normalizePhone(phone),channel:'whatsapp',contactWhatsApp:'+258 87 738 8644',duration,price:(duration/60)*bookingPrice,pay:'A combinar pelo WhatsApp',payAuto:false,st:'Pendente'};
+     const bookingPrice=await bookingRate(db);
+     const item={ref:ref('RES'),requestId,at:new Date().toISOString(),court,date,time,endTime,cn:name,bi,cp:normalizePhone(phone),channel:'whatsapp',contactWhatsApp:'+258 86 398 7584',duration,price:(duration/60)*bookingPrice,pay:'A combinar pelo WhatsApp',payAuto:false,st:'Pendente'};
      await db.query('INSERT INTO ipz_bookings(ref,court,booking_date,booking_time,status,data) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[item.ref,court,date,time,item.st,JSON.stringify(item)]);
      return item;
    }
@@ -352,16 +359,15 @@ async function modifyRecord(c,payload,actor={email:'system',role:'system'}){retu
          const pr=await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[it.id]);
          if(!pr.rows.length)bad('Produto já não existe no catálogo',409);
          const product=pr.rows[0].data;
-         const remaining=Number(product.s)+(had?Number(it.q):-Number(it.q));
-         if(remaining<0)bad('Stock insuficiente para concluir a venda: '+product.n,409);
-         await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[it.id,JSON.stringify({...product,s:remaining})]);
+         moveStock(product,it,had?Number(it.q):-Number(it.q));
+         await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[it.id,JSON.stringify(product)]);
         }
        }
        next.inventoryCommitted=will;
       }else if(current.st!=='Cancelado'&&patch.st==='Cancelado'){
-       for(const it of current.items){const pr=await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[it.id]);if(pr.rows.length){const p=pr.rows[0].data;await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[it.id,JSON.stringify({...p,s:p.s+it.q})]);}}
+       for(const it of current.items){const pr=await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[it.id]);if(pr.rows.length){const p=pr.rows[0].data;await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[it.id,JSON.stringify(moveStock(p,it,Number(it.q)))]);}}
       }else if(current.st==='Cancelado'&&patch.st!=='Cancelado'){
-       for(const it of current.items){const pr=await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[it.id]);if(!pr.rows.length||pr.rows[0].data.s<it.q)bad('Stock insuficiente para reactivar o pedido',409);const p=pr.rows[0].data;await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[it.id,JSON.stringify({...p,s:p.s-it.q})]);}
+       for(const it of current.items){const pr=await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[it.id]);if(!pr.rows.length||pr.rows[0].data.s<it.q)bad('Stock insuficiente para reactivar o pedido',409);const p=pr.rows[0].data;await db.query('UPDATE ipz_products SET data=$2::jsonb WHERE id=$1',[it.id,JSON.stringify(moveStock(p,it,-Number(it.q)))]);}
       }
     }next.st=patch.st;
    }
@@ -386,11 +392,18 @@ async function saveProduct(id,v){if(!/^[a-zA-Z0-9_-]{2,60}$/.test(id))bad('ID in
  return tx(async db=>{
  const current=(await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[id])).rows[0]?.data;
  if(current?.deleted)bad('Produto eliminado',409);
+ if(current&&v.expectedStock!==undefined&&(v.expectedStock!==current.s||v.expectedVariants!==JSON.stringify(current.variants??null)))bad('O stock mudou entretanto. Actualiza o painel antes de editar.',409);
  if(!current&&v.custom!==true)bad('Produto inexistente');
- const n=cut(v.n||current?.n,150),p=Number(v.p),s=Number(v.s),c=Number(v.c??current?.c??0);
+ const n=cut(v.n||current?.n,150),p=Number(v.p??current?.p),s=Number(v.s??current?.s),c=Number(v.c??current?.c??0);
  if(!n||!Number.isFinite(p)||p<0||!Number.isInteger(s)||s<0||!Number.isInteger(c)||c<0)bad('Dados do produto inválidos');
  if(!(await db.query('SELECT id FROM ipz_categories WHERE id=$1',[c])).rowCount)bad('Categoria inexistente');
- const colors=productColors(v.colors??current?.colors??[]);
+ const variants=v.variants!==undefined?normalizeVariants(v.variants):current?.variants;
+ const sizes=variants?[...new Set(variants.map(x=>x.sz).filter(Boolean))]:undefined;
+ const colors=variants?[...new Set(variants.map(x=>x.color).filter(Boolean))]:productColors(v.colors??current?.colors??[]);
+ if(variants&&variants.some(x=>(sizes.length&&!x.sz)||(colors.length&&!x.color)))bad('Todas as variantes devem indicar as opções aplicáveis');
+ if(!current&&!variants&&(colors.length||(saleSizes[c]||[]).length))bad('Indica quantidades por variante');
+ if(current?.variants&&v.variants!==undefined){const keys=new Set(variants.map(x=>JSON.stringify([x.sz,x.color])));if(current.variants.some(x=>!keys.has(JSON.stringify([x.sz,x.color]))))bad('Mantém as variantes antigas com stock zero para preservar devoluções');}
+
  let images=current?.images||[];
  if(Object.prototype.hasOwnProperty.call(v,'images')){
   if(!Array.isArray(v.images))bad('Formato de imagens inválido');
@@ -408,7 +421,7 @@ async function saveProduct(id,v){if(!/^[a-zA-Z0-9_-]{2,60}$/.test(id))bad('ID in
   }
  }
  if(!current&&images.length!==4)bad('Os produtos novos precisam de exactamente 4 imagens');
- const item={...(current||{}),custom:current?.custom||v.custom===true,n,p,s,c,pub:v.pub!==false,id,categoryVersion:2,colors,t:current?.t||['racket','shoe','shirt','bag','bag','ball','grip','racket','racket','racket'][c]||'racket',col:current?.col||'#1673B8',images};
+ const item={...(current||{}),custom:current?.custom||v.custom===true,n,p,s:variants?variants.reduce((n,x)=>n+x.q,0):s,c,pub:(v.pub??current?.pub)!==false,id,categoryVersion:2,colors,...(variants?{variants,sizes}:{}),t:current?.t||['racket','shoe','shirt','bag','bag','ball','grip','racket','racket','racket'][c]||'racket',col:current?.col||'#1673B8',images};
  await db.query('INSERT INTO ipz_products(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE ipz_products.data->>\'deleted\' IS DISTINCT FROM \'true\'',[id,JSON.stringify(item)]);});}
 
 
@@ -421,16 +434,17 @@ function maputoParts(now=new Date()){
 }
 function monthlyWindow(year,month){
  // O fuso de Maputo é UTC+2, sem mudança de horário de Verão.
- return {start:new Date(Date.UTC(year,month-1,1,-2)),end:new Date(Date.UTC(year,month,1,-2))};
+ return {start:new Date(Date.UTC(year,month-1,15,-2)),end:new Date(Date.UTC(year,month,15,-2))};
 }
 function allowedReportMonth(month){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||''))bad('Mês inválido',400);
- const [year,mon]=month.split('-').map(Number),now=maputoParts(),difference=(now.year-year)*12+now.month-mon;
- if(difference<0||difference>3)bad('Relatório expirado ou ainda não disponível. Acesso apenas ao mês actual e aos últimos 3 meses.',410);
+ const [year,mon]=month.split('-').map(Number),now=cycleParts(),difference=(now.year-year)*12+now.month-mon;
+ if(difference<0||difference>1200)bad('Relatório expirado ou ainda não disponível. Selecciona um ciclo anterior válido.',410);
  return {year,mon,difference};
 }
+function cycleParts(now=new Date()){const p=maputoParts(now),d=new Date(Date.UTC(p.year,p.month-1-(p.day<15?1:0),1));return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1};}
 function reportMonths(){
- const now=maputoParts();return Array.from({length:4},(_,i)=>{
+ const now=cycleParts();return Array.from({length:12},(_,i)=>{
   const d=new Date(Date.UTC(now.year,now.month-1-i,1));
   return {month:d.toISOString().slice(0,7),current:i===0};
  });
@@ -492,7 +506,7 @@ async function excel45Days(res){
 }
 async function excelMonth(res,month){
  const {year,mon}=allowedReportMonth(month),{start,end}=monthlyWindow(year,mon);
- return excelReport(res,start,Math.min(end.getTime(),Date.now())===end.getTime()?end:new Date(Math.min(end.getTime(),Date.now())),`IDPZ-relatorio-${month}.xlsx`,`Mês ${month}`);
+ return excelReport(res,start,Math.min(end.getTime(),Date.now())===end.getTime()?end:new Date(Math.min(end.getTime(),Date.now())),`IDPZ-relatorio-${month}.xlsx`,`Ciclo ${month} (dia 15 a 14)`);
 }
 
 // GALERIA E TORNEIOS: todas as gravações permanecem no PostgreSQL Neon.
@@ -558,7 +572,7 @@ async function operations(){
  pool.query('SELECT happened_at,actor_email,entity_type,entity_ref,previous_status,new_status FROM ipz_audit_log ORDER BY happened_at DESC LIMIT 300')]);
  const records=[...orders.rows.map(x=>({kind:'orders',...x})),...bookings.rows.map(x=>({kind:'bookings',...x}))].map(({kind,ref,data:d})=>({kind,ref,name:d.cn||'',phone:d.cp||'',date:d.at||'',status:d.st,amount:Number(kind==='orders'?d.total:d.price)||0,received:Number(d.manualReceived)||0}));
  const stock=products.rows.map(({id,data:d})=>({id,name:d.n,stock:Number(d.s)||0,published:d.pub!==false}));
- return {records,stock,audit:audit.rows,limit:2000};
+ return {records,stock,audit:audit.rows,limit:2000,bookingRate:await bookingRate()};
 }
 function validPayment(value,total){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=total&&Math.abs(value*100-Math.round(value*100))<0.000001;}
 async function manualPayment(b,actor){
@@ -595,7 +609,8 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   }
 
   if(r==='/api/tournaments'&&m==='POST')return error(res,403,'A criação de torneios está disponível apenas nos painéis autorizados.');
-  if(r==='/api/availability'&&m==='GET'){
+  if(r==='/api/booking-rate'&&m==='GET')return json(res,200,{price:await bookingRate()});
+  if(r==='/api/availability'&&m==='GET'){const bookingPrice=await bookingRate();
    const date=u.searchParams.get('date')||'',court=u.searchParams.get('court')||'',start=u.searchParams.get('start')||'',end=u.searchParams.get('end')||'';
    if(!validDay(date)||(court&&!courts.includes(court)))return error(res,400,'Data ou campo inválido');
    if((start||end)&&(!/^\d\d:00$/.test(start)||!/^\d\d:00$/.test(end)||hoursValue(start)<6||hoursValue(end)>23||hoursValue(end)<=hoursValue(start)))return error(res,400,'Intervalo de horas inválido');
@@ -648,11 +663,12 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   }
   const s=await session(req);if(!s)return error(res,401,'Inicia sessão para aceder ao painel');
   if(r==='/api/admin/products/snapshot'&&m==='GET'){requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true),categories:await categories()});}
+  if(r==='/api/admin/booking-rate'&&m==='POST'){requireAccess(s,'panels.manage');const b=await parse(req);if(typeof b.price!=='number'||!Number.isFinite(b.price)||b.price<=0||b.price>1000000||Math.abs(b.price*100-Math.round(b.price*100))>0.000001)bad('Preço inválido');await tx(async db=>{const prev=await bookingRate(db);await db.query("INSERT INTO ipz_settings(key,value) VALUES('booking_rate',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[b.price]);await db.query('INSERT INTO ipz_audit_log(actor_email,actor_role,entity_type,entity_ref,previous_status,new_status) VALUES($1,$2,$3,$4,$5,$6)',[s.email,s.role,'booking-rate','global',String(prev),String(b.price)]);});return json(res,200,{price:b.price});}
   if(r==='/api/admin/operations'&&m==='GET'){requireAccess(s,'panels.manage');return json(res,200,await operations());}
   if(r==='/api/admin/manual-payment'&&m==='POST'){requireAccess(s,'panels.manage');return json(res,200,await manualPayment(await parse(req),s));}
   if(r==='/api/admin/password'&&m==='POST'){requireAccess(s,'panels.manage');const b=await parse(req);const target=b.email?validateStaffEmail(cut(b.email,200).toLowerCase()):OWNER_EMAIL;return json(res,200,await changePassword(b,s,target),target===OWNER_EMAIL?{'Set-Cookie':setCookie('',true)}:{});}
   if(r==='/api/admin/physical-sale'&&m==='POST'){requireAccess(s,'sales.create');return json(res,201,{item:await physicalSale(await parse(req),s)});}
-  if(r==='/api/admin/sale-products'&&m==='GET'){requireAccess(s,'sales.create');const docs=await snapshot('products',true);return json(res,200,{items:docs.map(({data:p})=>({id:p.id,n:p.n,p:p.p,s:p.s,c:p.c,colors:p.colors||[]}))});}
+  if(r==='/api/admin/sale-products'&&m==='GET'){requireAccess(s,'sales.create');const docs=await snapshot('products',true);return json(res,200,{items:docs.map(({data:p})=>({id:p.id,n:p.n,p:p.p,s:p.s,c:p.c,colors:p.colors||[],sizes:p.sizes,variants:p.variants}))});}
   // Troca de painel: apenas entre perfis atribuídos ao próprio utilizador.
   if(r==='/api/admin/switch-panel'&&m==='POST'){
    const b=await parse(req),id=cut(b.panelId,80);
@@ -834,7 +850,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   }
   if(r==='/api/admin/audit'&&m==='GET'){requireAccess(s,'panels.manage');const q=await pool.query('SELECT happened_at,actor_email,actor_role,entity_type,entity_ref,previous_status,new_status FROM ipz_audit_log ORDER BY happened_at DESC LIMIT 300');return json(res,200,{items:q.rows});}
   if(r==='/api/admin/export-45-days'&&m==='GET'){requireAccess(s,'reports.view');return excel45Days(res);}
-  if(r==='/api/admin/reports/months'&&m==='GET'){requireAccess(s,'reports.view');return json(res,200,{months:reportMonths(),timezone:MONTH_ZONE,retentionMonths:3});}
+  if(r==='/api/admin/reports/months'&&m==='GET'){requireAccess(s,'reports.view');return json(res,200,{months:reportMonths(),timezone:MONTH_ZONE,retentionMonths:null});}
   if(r==='/api/admin/reports/export'&&m==='GET'){requireAccess(s,'reports.view');return excelMonth(res,u.searchParams.get('month'));}
   const sm=r.match(/^\/api\/snapshot\/(orders|bookings|messages|products)$/);
   if(sm&&m==='GET'){requireAccess(s,sm[1]+'.view');return json(res,200,{docs:await snapshot(sm[1])});}
