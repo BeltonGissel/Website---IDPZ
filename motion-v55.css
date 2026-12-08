@@ -1,0 +1,25 @@
+/* IDPZ V55: lightweight operation states, consistent with public and admin UI. */
+#ld.ipz-loader-done{opacity:0;pointer-events:none;transition:opacity .22s ease}
+#ld::after{content:"";position:absolute;top:calc(50% + 78px);left:calc(50% - 17px);width:34px;height:34px;border:3px solid #aeb8b966;border-top-color:#CFF902;border-radius:50%;animation:ipz55-spin .8s linear infinite}
+#ipz-operation-status[hidden],.ipz-dialog-progress[hidden]{display:none!important}
+#ipz-operation-status{position:fixed;inset:0 0 auto;z-index:2147483000;pointer-events:none;display:flex;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 0;animation:ipz55-in .18s ease-out}
+.ipz-operation-track{position:absolute;top:0;left:0;width:100%;height:3px;background:#94a5a52a;overflow:hidden}
+.ipz-operation-track::after{content:"";display:block;width:38%;height:100%;background:#CFF902;animation:ipz55-track 1.15s ease-in-out infinite}
+.ipz-operation-pill{display:flex;align-items:center;gap:10px;max-width:min(92vw,440px);padding:11px 16px;border-radius:999px;background:#12212B;color:#fff;box-shadow:0 6px 22px #09151b25;line-height:1.4;font-size:13px;font-weight:600}
+.ipz-operation-spinner,.ipz-loading-inline::before,.ipz-cal-loading::before,.ipz-manager-loading::before,button[data-ipz-pending-control][disabled]::before,.ipz-dialog-progress::before{content:"";display:inline-block;flex:none;width:16px;height:16px;vertical-align:middle;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ipz55-spin .75s linear infinite;margin-inline-end:7px}
+.ipz-operation-spinner{color:#CFF902;margin:0}
+.ipz-loading-inline,.ipz-cal-loading,.ipz-manager-loading{display:flex;align-items:center;gap:6px;min-height:48px;padding:12px;line-height:1.45}
+.ipz-skeleton{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px;width:100%;grid-column:1/-1;margin-block:10px}
+.ipz-skeleton>span{min-height:110px;border-radius:18px;background:linear-gradient(105deg,#81949b14 20%,#81949b30 48%,#81949b14 75%);background-size:220% 100%;animation:ipz55-shimmer 1.35s linear infinite}
+.ipz-dialog-progress{margin-top:12px;padding:10px 12px;border-radius:12px;background:#CFF902;color:#12212B;font-size:13px;font-weight:600}
+button[data-ipz-pending-control][disabled]{cursor:progress}
+button:not(:disabled),a.btn,summary{transition:background-color .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease,opacity .18s ease}
+button:not(:disabled):active,a.btn:active{filter:brightness(.92)}
+dialog[open],.ipz-image-overlay,.ipz-cal-modal:not([hidden]) .ipz-cal-modal-card{animation:ipz55-in .2s ease-out}
+dialog::backdrop{animation:ipz55-in .18s ease-out}
+.adm #tt.on{display:block!important;z-index:100010;bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 32px);width:max-content;text-align:center;animation:ipz55-in .18s ease-out}
+@keyframes ipz55-spin{to{transform:rotate(360deg)}}
+@keyframes ipz55-track{0%{transform:translateX(-110%)}100%{transform:translateX(365%)}}
+@keyframes ipz55-shimmer{to{background-position:-220% 0}}
+@keyframes ipz55-in{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#ld::after,#ipz-operation-status,.ipz-operation-track::after,.ipz-operation-spinner,.ipz-loading-inline::before,.ipz-cal-loading::before,.ipz-manager-loading::before,button[data-ipz-pending-control][disabled]::before,.ipz-dialog-progress::before,.ipz-skeleton>span,dialog[open],dialog::backdrop,.ipz-image-overlay,.ipz-cal-modal:not([hidden]) .ipz-cal-modal-card,.adm #tt.on{animation:none!important}#ld.ipz-loader-done,button:not(:disabled),a.btn,summary{transition:none!important}.ipz-operation-track::after{width:100%}}
