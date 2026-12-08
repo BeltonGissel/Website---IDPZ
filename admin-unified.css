@@ -42,3 +42,6 @@ body.adm #adc .ipz-category-form div{display:flex;gap:10px;align-items:center;fl
 body.adm #adc .ipz-category-form input{flex:1;min-width:180px;}
 body.adm #adc .ipz-category-form p{color:#a32432;margin-top:6px;}
 .ipz-color-options{display:flex;flex-wrap:wrap;gap:8px;}
+
+/* V54: secções recolhíveis */
+.ad-pg details[data-collapse]{margin:0 0 14px;border:1px solid #dfe7e8;border-radius:18px;background:#fff;padding:12px 16px}.ad-pg details[data-collapse]>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-weight:700;list-style:none;min-height:36px}.ad-pg details[data-collapse]>summary::-webkit-details-marker{display:none}.ad-pg details[data-collapse]>summary:after{content:"";width:10px;height:10px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:0 6px 5px}.ad-pg details[data-collapse][open]>summary:after{transform:rotate(225deg);margin-top:8px}.ad-pg details[data-collapse] form{margin:12px 0 0!important}.ad-pg textarea#np-variants{width:100%;min-height:110px;resize:vertical;padding:12px;border:1px solid #dfe7e8;border-radius:14px;font:inherit}
