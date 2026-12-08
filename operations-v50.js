@@ -7,7 +7,7 @@ window.IPZOperations=(()=>{
  async function render(el,request,isActive,state={tab:"Clientes",query:""}){
  const generation=(generations.get(el)||0)+1;generations.set(el,generation);
  const current=()=>el.isConnected&&isActive()&&generations.get(el)===generation;
- el.innerHTML='<section class="kp">A carregar operações…</section>';
+ el.innerHTML='<section class="kp ipz-loading-inline" role="status">A carregar operações…</section>';
  try{const d=await request('/api/admin/operations');if(!current())return;
  const clients=new Map();for(const r of d.records){const key=r.phone.replace(/\D/g,'').replace(/^258(?=8\d{8}$)/,'');if(!key)continue;const c=clients.get(key)||{name:r.name,phone:r.phone,orders:0,bookings:0,received:0};if(!c.name&&r.name)c.name=r.name;c[r.kind]++;c.received+=r.received;clients.set(key,c);}
  const active=d.records.filter(r=>!['Cancelado','Cancelada'].includes(r.status));const due=active.reduce((n,r)=>n+Math.max(0,r.amount-r.received),0);const received=d.records.reduce((n,r)=>n+r.received,0);
