@@ -158,7 +158,7 @@ async function boot(){
  ELSE details=concat_ws(' | ',ident,d->>'n',d->>'name',j->>'name',j->>'caption',d->>'s'); END IF;
  INSERT INTO ipz_notifications(scope,title,detail) VALUES(scope,left(summary,180),left(COALESCE(details,''),4000));
  IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
- END; $$ LANGUAGE plpgsql`);
+ END; $$`);
  for(const table of ['ipz_orders','ipz_bookings','ipz_messages','ipz_products','ipz_categories','ipz_gallery','ipz_tournaments','ipz_tournament_photos','ipz_court_blocks','ipz_audit_log','ipz_access_panels','ipz_staff_users']){
  await pool.query('DROP TRIGGER IF EXISTS ipz_notify_event ON '+table);
  await pool.query('CREATE TRIGGER ipz_notify_event AFTER INSERT OR UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION ipz_notify_change()');
