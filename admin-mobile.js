@@ -5,9 +5,10 @@
  const paths={bag:'<path d="M4 7h16l-1 14H5L4 7Z M9 9V6a3 3 0 0 1 6 0v3"/>',check:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/>',home:'<path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h3m4 0h3m-10 4h3"/>',more:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',arrow:'<path d="m9 6 6 6-6 6"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>'};
  function icon(n){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[n]+'</svg>';}
  function make(tag,cls){const e=document.createElement(tag);e.className=cls;return e;}
+ function labelTables(root){root.querySelectorAll('.ipz-admin-state-table table').forEach(table=>{const heads=[...table.querySelectorAll('thead th')].map(x=>x.textContent.trim());table.querySelectorAll('tbody tr').forEach(row=>[...row.cells].forEach((cell,i)=>{if(cell.hasAttribute('data-mobile-label')||cell.colSpan>1)return;cell.dataset.mobileLabel=heads[i]||'';if(i<row.cells.length-1){const wrap=document.createElement('div');wrap.className='ipz-mobile-cell-value';while(cell.firstChild)wrap.append(cell.firstChild);cell.append(wrap);}}));});}
  function refresh(){
   const root=document.querySelector('#adm .ad-wrap');if(!root)return;
-  if(root.querySelector('.ipz-mobile-nav'))return;
+  labelTables(root);if(root.querySelector('.ipz-mobile-nav'))return;
   const sidebar=root.querySelector('.ad-sb');if(!sidebar)return;
   const links=Array.from(sidebar.querySelectorAll('a.nl[href]'));
   const active=sidebar.querySelector('a.nl.on')?.getAttribute('href');
@@ -23,7 +24,7 @@
   menu.addEventListener('click',e=>{if(e.target===menu||e.target.closest('a'))menu.close();});
   menu.addEventListener('close',()=>{more.setAttribute('aria-expanded','false');if(mq.matches&&more.isConnected)more.focus();});
  }
- function boot(){const adm=document.getElementById('adm');if(!adm)return;new MutationObserver(refresh).observe(adm,{childList:true});refresh();}
+ function boot(){const adm=document.getElementById('adm');if(!adm)return;new MutationObserver(refresh).observe(adm,{childList:true,subtree:true});refresh();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
  mq.addEventListener('change',e=>{if(!e.matches)document.querySelector('.ipz-mobile-menu[open]')?.close();});
 })();
