@@ -56,7 +56,7 @@ async function sessionInfo(req){const raw=cookies(req);if(!/^[a-f0-9]{64}$/.test
  const key=crypto.createHash('sha256').update(raw).digest('hex');
  const q=await pool.query('SELECT s.email,s.role,s.active_panel,u.name,u.panels,u.active FROM ipz_sessions s LEFT JOIN ipz_staff_users u ON u.email=s.email WHERE s.token_hash=$1 AND s.expires_at>now()',[key]);
  if(!q.rows.length)return null;const row=q.rows[0],owner=row.email===OWNER_EMAIL;
- if(!owner&&row.active===false)return null;
+ if(!owner&&row.active!==true)return null;
  const allowed=owner?(await allPanels()).map(p=>p.id):(Array.isArray(row.panels)?row.panels:[]);
  const active=allowed.includes(row.active_panel)?row.active_panel:allowed[0];if(!active)return null;
  const panels=await pool.query('SELECT id,name,permissions FROM ipz_access_panels WHERE id=ANY($1::text[])',[allowed]);
@@ -132,7 +132,7 @@ function publicProduct(item){
  return {...item,images:images.map((data,i)=>'/api/product-image/'+encodeURIComponent(item.id)+'/'+i+'?v='+crypto.createHash('sha256').update(data).digest('hex').slice(0,12))};
 }
 const recordTables={orders:'ipz_orders',bookings:'ipz_bookings',messages:'ipz_messages',products:'ipz_products'};
-async function snapshot(c){const q=await pool.query(`SELECT ${c==='products'?'id':'ref'} AS id, data FROM ${recordTables[c]} ${c==='products'?"WHERE data->>'deleted' IS DISTINCT FROM 'true'":''} ORDER BY ${c==='products'?'id':'created_at DESC'} LIMIT 2000`);
+async function snapshot(c,privateCatalog=false){const q=await pool.query(`SELECT ${c==='products'?'id':'ref'} AS id, data FROM ${recordTables[c]} ${c==='products'?("WHERE data->>'deleted' IS DISTINCT FROM 'true'"+(privateCatalog?"":" AND data->>'pub' IS DISTINCT FROM 'false'")):''} ORDER BY ${c==='products'?'id':'created_at DESC'} LIMIT 2000`);
  if(c==='products')return q.rows.map(x=>({id:x.id,data:publicProduct(x.data)}));
  return [{id:'local',data:{list:q.rows.map(x=>x.data)}}];}
 async function getDoc(c,id){if(c==='products'){let r=await pool.query('SELECT data FROM ipz_products WHERE id=$1',[id]);return r.rows[0]&&!r.rows[0].data.deleted?publicProduct(r.rows[0].data):null;}
@@ -245,6 +245,8 @@ async function rescheduleBooking(id,body,actor){
   const row=await db.query('SELECT data FROM ipz_bookings WHERE ref=$1 FOR UPDATE',[id]);if(!row.rows.length)bad('Reserva não encontrada',404);
   const current=row.rows[0].data;
   if(current.st==='Cancelada')bad('Para reagendar uma reserva cancelada, reactiva-a primeiro',409);
+  if(current.date!==initial.rows[0].date)bad('Reserva alterada entretanto. Actualiza o calendário.',409);
+  if(Number(current.manualReceived||0)>(end-start)*bookingPrice)bad('Ajusta o valor recebido antes de reduzir o preço da reserva.',409);
   if(await blockConflicts(db,date,court,start,end))bad('O campo está bloqueado neste intervalo',409);
   const conflict=await db.query("SELECT ref,data FROM ipz_bookings WHERE booking_date=$1 AND court=$2 AND status <> 'Cancelada' AND ref<>$3",[date,court,id]);
   if(conflict.rows.some(x=>bookingOverlaps(x.data,start,end)))bad('Já existe outra reserva neste intervalo',409);
@@ -317,6 +319,7 @@ async function modifyRecord(c,payload,actor={email:'system',role:'system'}){retu
    }
    if(c==='bookings'){if(!bookingStatuses.includes(patch.st))bad('Estado de reserva inválido');next.st=patch.st;
     if(current.st==='Cancelada'&&next.st!=='Cancelada'){
+      if(!futureSlot(current.date,current.time))bad('Não é possível reactivar uma reserva passada',409);
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['ipz-booking-'+current.date]);
       const entries=(await db.query("SELECT ref,court,booking_time,data FROM ipz_bookings WHERE booking_date=$1 AND status <> 'Cancelada'",[current.date])).rows;
       const it=bookingInterval(current);
@@ -332,12 +335,13 @@ async function modifyRecord(c,payload,actor={email:'system',role:'system'}){retu
   }return true;
 });}
 async function saveProduct(id,v){if(!/^[a-zA-Z0-9_-]{2,60}$/.test(id))bad('ID inválido');
- const current=(await pool.query('SELECT data FROM ipz_products WHERE id=$1',[id])).rows[0]?.data;
+ return tx(async db=>{
+ const current=(await db.query('SELECT data FROM ipz_products WHERE id=$1 FOR UPDATE',[id])).rows[0]?.data;
  if(current?.deleted)bad('Produto eliminado',409);
  if(!current&&v.custom!==true)bad('Produto inexistente');
  const n=cut(v.n||current?.n,150),p=Number(v.p),s=Number(v.s),c=Number(v.c??current?.c??0);
  if(!n||!Number.isFinite(p)||p<0||!Number.isInteger(s)||s<0||!Number.isInteger(c)||c<0)bad('Dados do produto inválidos');
- if(!(await pool.query('SELECT id FROM ipz_categories WHERE id=$1',[c])).rowCount)bad('Categoria inexistente');
+ if(!(await db.query('SELECT id FROM ipz_categories WHERE id=$1',[c])).rowCount)bad('Categoria inexistente');
  const colors=productColors(v.colors??current?.colors??[]);
  let images=current?.images||[];
  if(Object.prototype.hasOwnProperty.call(v,'images')){
@@ -357,7 +361,7 @@ async function saveProduct(id,v){if(!/^[a-zA-Z0-9_-]{2,60}$/.test(id))bad('ID in
  }
  if(!current&&images.length!==4)bad('Os produtos novos precisam de exactamente 4 imagens');
  const item={...(current||{}),custom:current?.custom||v.custom===true,n,p,s,c,pub:v.pub!==false,id,categoryVersion:2,colors,t:current?.t||['racket','shoe','shirt','bag','bag','ball','grip','racket','racket','racket'][c]||'racket',col:current?.col||'#1673B8',images};
- await pool.query('INSERT INTO ipz_products(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE ipz_products.data->>\'deleted\' IS DISTINCT FROM \'true\'',[id,JSON.stringify(item)]);}
+ await db.query('INSERT INTO ipz_products(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE ipz_products.data->>\'deleted\' IS DISTINCT FROM \'true\'',[id,JSON.stringify(item)]);});}
 
 
 // Relatórios são gerados sob pedido, na memória. Não se guardam XLSX no Render nem no Neon.
@@ -505,7 +509,7 @@ async function operations(){
  pool.query("SELECT id,data FROM ipz_products WHERE data->>'deleted' IS DISTINCT FROM 'true' ORDER BY id LIMIT 2000"),
  pool.query('SELECT happened_at,actor_email,entity_type,entity_ref,previous_status,new_status FROM ipz_audit_log ORDER BY happened_at DESC LIMIT 300')]);
  const records=[...orders.rows.map(x=>({kind:'orders',...x})),...bookings.rows.map(x=>({kind:'bookings',...x}))].map(({kind,ref,data:d})=>({kind,ref,name:d.cn||'',phone:d.cp||'',date:d.at||'',status:d.st,amount:Number(kind==='orders'?d.total:d.price)||0,received:Number(d.manualReceived)||0}));
- const stock=products.rows.map(({id,data:d})=>({id,name:d.n,stock:Number(d.s)||0}));
+ const stock=products.rows.map(({id,data:d})=>({id,name:d.n,stock:Number(d.s)||0,published:d.pub!==false}));
  return {records,stock,audit:audit.rows,limit:2000};
 }
 function validPayment(value,total){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=total&&Math.abs(value*100-Math.round(value*100))<0.000001;}
@@ -545,15 +549,15 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   if(r==='/api/tournaments'&&m==='POST')return error(res,403,'A criação de torneios está disponível apenas nos painéis autorizados.');
   if(r==='/api/availability'&&m==='GET'){
    const date=u.searchParams.get('date')||'',court=u.searchParams.get('court')||'',start=u.searchParams.get('start')||'',end=u.searchParams.get('end')||'';
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||(court&&!courts.includes(court)))return error(res,400,'Data ou campo inválido');
+   if(!validDay(date)||(court&&!courts.includes(court)))return error(res,400,'Data ou campo inválido');
    if((start||end)&&(!/^\d\d:00$/.test(start)||!/^\d\d:00$/.test(end)||hoursValue(start)<6||hoursValue(end)>23||hoursValue(end)<=hoursValue(start)))return error(res,400,'Intervalo de horas inválido');
    const rows=await pool.query("SELECT court,booking_time,data FROM ipz_bookings WHERE booking_date=$1 AND status <> 'Cancelada'",[date]);
    const blocks=(await pool.query('SELECT court,start_hour,end_hour FROM ipz_court_blocks WHERE block_date=$1',[date])).rows;
    const blocked=(c,st,en)=>blocks.some(b=>b.court===c&&st<b.end_hour&&en>b.start_hour);
    const occupied=(c,st,en)=>blocked(c,st,en)||rows.rows.some(x=>x.court===c&&bookingOverlaps({...x.data,time:x.booking_time},st,en));
-   if(start&&end){const st=hoursValue(start),en=hoursValue(end);const free=courts.filter(c=>!occupied(c,st,en));return json(res,200,{availableCount:free.length,availableCourts:free,occupiedCourts:courts.filter(c=>!free.includes(c)),start,end,date,price:(en-st)*bookingPrice});}
-   const available=Object.fromEntries(times.map(t=>[t,courts.length-courts.filter(c=>occupied(c,hoursValue(t),hoursValue(t)+1)).length]));
-   if(court)return json(res,200,{occupied:times.filter(t=>occupied(court,hoursValue(t),hoursValue(t)+1))});
+   if(start&&end){const st=hoursValue(start),en=hoursValue(end);const free=futureSlot(date,start)?courts.filter(c=>!occupied(c,st,en)):[];return json(res,200,{availableCount:free.length,availableCourts:free,occupiedCourts:courts.filter(c=>!free.includes(c)),start,end,date,price:(en-st)*bookingPrice});}
+   const available=Object.fromEntries(times.map(t=>[t,futureSlot(date,t)?courts.length-courts.filter(c=>occupied(c,hoursValue(t),hoursValue(t)+1)).length:0]));
+   if(court)return json(res,200,{occupied:times.filter(t=>!futureSlot(date,t)||occupied(court,hoursValue(t),hoursValue(t)+1))});
    return json(res,200,{available,times,price:bookingPrice,duration:60});
   }
   if(r==='/api/session'&&m==='GET'){const s=await session(req);return json(res,200,publicSessionInfo(s));}
@@ -579,11 +583,14 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   if(r==='/api/logout'&&m==='POST'){const token=cookies(req);if(token)await pool.query('DELETE FROM ipz_sessions WHERE token_hash=$1',[crypto.createHash('sha256').update(token).digest('hex')]);return json(res,200,{ok:true},{'Set-Cookie':setCookie('',true)});}
   const photoRoute=r.match(/^\/api\/product-image\/([a-zA-Z0-9_-]+)\/([0-3])$/);
   if(photoRoute&&m==='GET'){
-   const q=await pool.query(`SELECT data->'images'->>$2::int AS img FROM ipz_products WHERE id=$1`,[photoRoute[1],Number(photoRoute[2])]);
-   const uri=q.rows[0]?.img;
+   const q=await pool.query(`SELECT data->'images'->>$2::int AS img, data->>'pub' AS published, data->>'deleted' AS deleted FROM ipz_products WHERE id=$1`,[photoRoute[1],Number(photoRoute[2])]);
+   const imageRow=q.rows[0];
+   if(imageRow?.deleted==='true')return error(res,404,'Imagem indisponível');
+   if(imageRow?.published==='false'&&!hasAccess(await session(req),'products.view'))return error(res,404,'Imagem indisponível');
+   const uri=imageRow?.img;
    if(!uri||!/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(uri))return error(res,404,'Imagem indisponível');
    const type=uri.slice(5,uri.indexOf(';')),bytes=Buffer.from(uri.slice(uri.indexOf(',')+1),'base64');
-   res.writeHead(200,{'Content-Type':type,'Content-Length':bytes.length,'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff'});return res.end(bytes);
+   res.writeHead(200,{'Content-Type':type,'Content-Length':bytes.length,'Cache-Control':imageRow.published==='false'?'private,no-store':'public,max-age=300,must-revalidate','X-Content-Type-Options':'nosniff'});return res.end(bytes);
   }
   if(r==='/api/snapshot/products'&&m==='GET')return json(res,200,{docs:await snapshot('products'),categories:await categories()});
   if(r.startsWith('/api/submit/')&&m==='POST'){
@@ -592,6 +599,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
    return json(res,201,{ok:true,item});
   }
   const s=await session(req);if(!s)return error(res,401,'Inicia sessão para aceder ao painel');
+  if(r==='/api/admin/products/snapshot'&&m==='GET'){requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true),categories:await categories()});}
   if(r==='/api/admin/operations'&&m==='GET'){requireAccess(s,'panels.manage');return json(res,200,await operations());}
   if(r==='/api/admin/manual-payment'&&m==='POST'){requireAccess(s,'panels.manage');return json(res,200,await manualPayment(await parse(req),s));}
   // Troca de painel: apenas entre perfis atribuídos ao próprio utilizador.
@@ -783,7 +791,7 @@ async function handler(req,res){const u=new URL(req.url,'http://localhost'),r=u.
   if(itemRoute&&m==='PATCH'){
    const [,c,id]=itemRoute,patch=await parse(req);
    if(!/^\w+-[A-Za-z0-9]+$/.test(id))return error(res,400,'Referência inválida');
-   requireAccess(s,c+'.edit');await modifyRecord(c,{list:[{ref:id,...patch}]},s);return json(res,200,{ok:true});
+   requireAccess(s,c+'.edit');await modifyRecord(c,{list:[{...patch,ref:id}]},s);return json(res,200,{ok:true});
   }
   const doc=r.match(/^\/api\/doc\/(orders|bookings|messages|products)\/([a-zA-Z0-9_-]+)$/);
   if(doc){const [,c,id]=doc;
