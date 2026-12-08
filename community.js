@@ -2,7 +2,7 @@
 (function(){'use strict';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
-async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts});let data=await response.json();if(!response.ok)throw Error(data.error||'Erro ao comunicar com servidor');return data;}
+async function api(path,opts={}){const response=await window.IPZMotion.fetch(path,{credentials:'same-origin',...opts});let data=await response.json();if(!response.ok)throw Error(data.error||'Erro ao comunicar com servidor');return data;}
 const post=(path,data,method='POST')=>api(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 function notice(target,msg){const node=typeof target==='string'?$(target):target;if(node){node.textContent=msg;node.style.display='block';}}
 function safeDate(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return '';return d.split('-').reverse().join('/');}
