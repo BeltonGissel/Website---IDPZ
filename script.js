@@ -10,7 +10,7 @@ var st={s:0,date:'',start:'',end:'',court:'',first:'',last:'',bi:'',phone:'',pm:
 var C=["Campo 1","Campo 2","Campo 3","Campo 4"],T=Array.from({length:18},function(_,i){return String(i+6).padStart(2,'0')+':00'});
 var BOOKING_PRICE=1700;
 function isoDay(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
-function localToday(){return isoDay(new Date())}
+function localToday(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Maputo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())}
 function mzPhone(raw){return '+258'+String(raw||'').replace(/\D/g,'').replace(/^258/,'').slice(0,9)}
 function phoneValid(raw,kind){var n=mzPhone(raw);return kind==='emola'?/^\+2588[67]\d{7}$/.test(n):kind==='mpesa'?/^\+2588[45]\d{7}$/.test(n):/^\+2588\d{8}$/.test(n)}
 function formatMobile(raw){var n=String(raw||'').replace(/\D/g,'').replace(/^258/,'').slice(0,9);return [n.slice(0,2),n.slice(2,5),n.slice(5,9)].filter(Boolean).join(' ')}
@@ -85,6 +85,7 @@ async function refreshBookingAvailability(){
   });
   if(note)note.textContent=info;
  }
+ if(st.date&&st.start&&Date.parse(st.date+'T'+st.start+':00+02:00')<=Date.now()){st.availability=false;updateCards([],'Selecciona um horário futuro.');return;}
  if(!st.date||!bookingHours()){
   updateCards(null,'Escolhe a data e o horário para consultar a disponibilidade.');return;
  }
@@ -104,19 +105,7 @@ bk();
 var K=["Raquetes","Sapatilhas","Roupa","Sacos","Packs","Bolas","Acessórios","Outlet","Pickleball","Outras raquetes"],SZ={1:["38","39","40","41","42","43"],2:["S","M","L","XL"]};
 var CT=["racket","shoe","shirt","bag","bag","ball","grip","racket","racket","racket"];
 var DS=["Raquetes para todos os níveis de jogo. Confirma as especificações de cada modelo com a nossa equipa.","Sapatilhas de padel para conforto e estabilidade. Consulta os tamanhos e características disponíveis.","Roupa desportiva para treino e competição. Tamanhos e materiais disponíveis sob consulta.","Sacos e mochilas para transportar as tuas raquetes e acessórios.","Packs com artigos de padel reunidos para facilitar a escolha.","Bolas para jogos e treinos. Confirma a disponibilidade e as características do produto.","Acessórios para complementar o teu equipamento de padel.","Ofertas Outlet com disponibilidade e stock limitados.","Equipamento e acessórios para Pickleball.","Outros modelos de raquetes e equipamentos relacionados."];
-var PR=[
-{id:"raq1",c:0,t:"racket",col:"#1673B8",n:"Raquete Controlo Carbono",p:9500,s:8},
-{id:"raq2",c:0,t:"racket",col:"#0d3d6b",n:"Raquete Potência Diamante",p:6800,s:5},
-{id:"sap1",c:1,t:"shoe",col:"#1673B8",n:"Sapatilhas de Padel Aderência",p:5200,s:10},
-{id:"sap2",c:1,t:"shoe",col:"#101E29",n:"Sapatilhas Indoor Leves",p:4600,s:3},
-{id:"ves1",c:2,t:"shirt",col:"#CFF902",n:"T-shirt Técnica Respirável",p:1400,s:20},
-{id:"ves2",c:2,t:"shirt",col:"#1673B8",n:"Camisola de Manga Comprida",p:2100,s:6},
-{id:"bol1",c:5,t:"ball",col:"#CFF902",n:"Tubo de 3 Bolas de Padel",p:450,s:40},
-{id:"bol2",c:5,t:"ball",col:"#CFF902",n:"Cesto de 24 Bolas de Treino",p:4200,s:4},
-{id:"mo1",c:3,t:"bag",col:"#101E29",n:"Mochila de Padel",p:2800,s:7},
-{id:"mo2",c:3,t:"bag",col:"#1673B8",n:"Saco para Raquetes",p:1900,s:2},
-{id:"ac1",c:6,t:"grip",col:"#1673B8",n:"Overgrips (pack de 3)",p:300,s:60},
-{id:"ac2",c:6,t:"grip",col:"#101E29",n:"Munhequeiras (par)",p:250,s:0}];
+var PR=[], catalogReady=false, catalogFailed=false;
 function colorsOf(p){return Array.isArray(p.colors)?p.colors:[];}
 function parseColors(value){return value.split(',').map(function(x){return x.trim()}).filter(Boolean);}
 function applyCategories(items){if(Array.isArray(items))items.forEach(function(x){K[x.id]=x.name});}
@@ -140,7 +129,7 @@ function tot(){var t=0;cart.forEach(function(l){var p=gp(l.id);if(p)t+=p.p*l.q})
 function toast(t){var e=$("#tt");e.textContent=t;e.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(function(){e.classList.remove("on")},2000)}
 function msg(t){var e=$("#pm");if(e)e.textContent=t;else toast(t)}
 function cats(){$("#cats").innerHTML=["Todos"].concat(K).map(function(c,i){return '<button class="ch" aria-pressed="'+(i-1===F.c)+'" data-c="'+(i-1)+'">'+E(c)+"</button>"}).join("")}
-function list(){var a=PR.filter(function(p){return p.pub!==false&&(F.c<0||p.c===F.c)&&(!F.q||(p.n+" "+K[p.c]).toLowerCase().indexOf(F.q)>=0)});
+function list(){if(!catalogReady){$("#prods").textContent=catalogFailed?"Não foi possível carregar a loja. A tentar novamente…":"A carregar produtos…";return}var a=PR.filter(function(p){return p.pub!==false&&(F.c<0||p.c===F.c)&&(!F.q||(p.n+" "+K[p.c]).toLowerCase().indexOf(F.q)>=0)});
 if(F.o==="a")a.sort(function(x,y){return x.p-y.p});if(F.o==="d")a.sort(function(x,y){return y.p-x.p});
 $("#prods").innerHTML=a.length?a.map(card).join(""):'<p>Nenhum produto encontrado. <button class="lk" data-clr="1">Limpar filtros</button></p>'}
 function add(id,sz,q,color){color=color||"";var p=gp(id);if(!p||p.pub===false||p.s<=0){msg("Produto esgotado.");return false}
@@ -149,7 +138,7 @@ if(SZ[p.c]&&!sz){msg("Escolhe o tamanho antes de adicionar.");return false}
 var have=0,ln=null;cart.forEach(function(l){if(l.id===id){have+=l.q;if(l.sz===sz&&(l.color||"")===color)ln=l}});
 if(have+q>p.s){msg("Só existem "+p.s+" unidades em stock.");return false}
 if(ln)ln.q+=q;else cart.push({id:id,sz:sz,color:color,q:q});cc();toast("Adicionado ao carrinho");return true}
-function prod(id){var p=gp(id);if(!p||p.pub===false){$("#pv").innerHTML='<p>Produto não encontrado.</p><a class="btn" href="#loja">Voltar à loja</a>';return}ps={id:id,sz:null,color:"",q:1,v:0};drawP()}
+function prod(id){if(!catalogReady){$("#pv").textContent=catalogFailed?"Não foi possível carregar o produto. A tentar novamente…":"A carregar produto…";return}var p=gp(id);if(!p||p.pub===false){$("#pv").innerHTML='<p>Produto não encontrado.</p><a class="btn" href="#loja">Voltar à loja</a>';return}ps={id:id,sz:null,color:"",q:1,v:0};drawP()}
 function drawP(){var p=gp(ps.id),o=p.s<=0,rel=PR.filter(function(x){return x.pub!==false&&x.c===p.c&&x.id!==p.id}).concat(PR.filter(function(x){return x.pub!==false&&x.c!==p.c})).slice(0,3);
 var h='<a href="#loja" class="lk" style="margin:0">← Voltar à loja</a><div class="pv" style="margin-top:14px"><div><div class="zm" id="zm">'+art(p,ps.v)+'</div><div class="ths">'+[0,1,2,3].map(function(i){return '<button data-th="'+i+'" aria-pressed="'+(i===ps.v)+'" aria-label="Foto '+(i+1)+'">'+art(p,i)+"</button>"}).join("")+'</div></div><div>';
 h+='<small style="color:var(--mut)">'+E(K[p.c])+'</small><h2 style="text-transform:none;margin:6px 0 10px">'+E(p.n)+'</h2><div class="pp" style="font-size:1.5rem">'+money(p.p)+'</div><small class="'+(o?"out":"ok")+'">'+stk(p)+'</small>';
@@ -157,7 +146,7 @@ if(SZ[p.c])h+='<label>Tamanho</label><div>'+SZ[p.c].map(function(z){return '<but
 if(colorsOf(p).length)h+='<label>Cor disponível</label><div class="ipz-color-options">'+colorsOf(p).map(function(c){return '<button type="button" class="ch" data-color="'+E(c)+'" aria-pressed="'+(ps.color===c)+'">'+E(c)+'</button>'}).join('')+'</div>';
 h+='<label>Quantidade</label><div class="qt"><button data-q="-1" aria-label="Diminuir quantidade" title="Diminuir quantidade"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg></button><span>'+ps.q+'</span><button data-q="1" aria-label="Aumentar quantidade" title="Aumentar quantidade"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg></button></div><div class="er" id="pm" style="margin-top:8px"></div>';
 h+=o?'<p class="out">Produto esgotado.</p>':'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn" data-addp="1" style="padding:13px 20px">Adicionar ao carrinho</button><button class="btn bo" data-buy="1" style="padding:13px 20px">Adicionar e ver carrinho</button></div>';
-h+='<h3 style="margin:26px 0 8px;font-size:1rem">Descrição</h3><p style="color:var(--mut);font-size:.85rem">'+E(DS[p.c]||'Consulta as características deste produto com a nossa equipa.')+'</p><h3 style="margin:20px 0 8px;font-size:1rem">Especificações</h3><table class="spt"><tr><td>Categoria</td><td>'+E(K[p.c])+'</td></tr><tr><td>Marca</td><td>[por confirmar]</td></tr><tr><td>Material</td><td>[por confirmar]</td></tr><tr><td>Referência</td><td>'+p.id.toUpperCase()+'</td></tr></table><h3 style="margin:20px 0 8px;font-size:1rem">Entrega ou levantamento</h3><p style="color:var(--mut);font-size:.85rem">Levantamento na loja ou entrega local. Prazos e taxas: [por confirmar pela Indoor Padel Zone].</p></div></div>';
+h+='<h3 style="margin:26px 0 8px;font-size:1rem">Descrição</h3><p style="color:var(--mut);font-size:.85rem">'+E(DS[p.c]||'Consulta as características deste produto com a nossa equipa.')+'</p><h3 style="margin:20px 0 8px;font-size:1rem">Especificações</h3><table class="spt"><tr><td>Categoria</td><td>'+E(K[p.c])+'</td></tr><tr><td>Referência</td><td>'+p.id.toUpperCase()+'</td></tr></table><h3 style="margin:20px 0 8px;font-size:1rem">Entrega ou levantamento</h3><p style="color:var(--mut);font-size:.85rem">Confirma as opções de levantamento ou entrega, os prazos e os custos com a nossa equipa pelo WhatsApp.</p></div></div>';
 h+='<h2 style="margin:44px 0 14px;font-size:1.4rem">Também te pode interessar</h2><div class="pg">'+rel.map(card).join("")+"</div>";
 $("#pv").innerHTML=h;var z=$("#zm"),sv=z.querySelector("svg");z.onmousemove=function(e){var r=z.getBoundingClientRect();if(sv)sv.style.transformOrigin=((e.clientX-r.left)/r.width*100)+"% "+((e.clientY-r.top)/r.height*100)+"%"}}
 // Pedidos comerciais via WhatsApp: registar no Neon ANTES de abrir a conversa.
@@ -180,16 +169,17 @@ function whatsappMessage(order){
 function whatsappLink(order){return 'https://wa.me/'+IPZ_WHATSAPP+'?text='+encodeURIComponent(whatsappMessage(order));}
 function cartView(){
  var el=$('#cv');
+ if(!catalogReady){el.textContent="A aguardar a actualização do catálogo…";return;}
  if(!cart.length){el.innerHTML='<p>O teu carrinho está vazio.</p><a class="btn" href="#loja">Ir para a loja</a>';return;}
  el.innerHTML=cart.map(function(l,i){var p=gp(l.id);if(!p)return '';return '<div class="it"><div class="ti">'+art(p,0)+'</div><div><h3>'+E(p.n)+'</h3><small>'+(l.sz?'Tamanho '+E(l.sz)+' · ':'')+(l.color?'Cor '+E(l.color)+' · ':'')+money(p.p)+'</small><div class="qt"><button data-cq="'+i+':-1" aria-label="Diminuir quantidade" title="Diminuir quantidade"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg></button><span>'+l.q+'</span><button data-cq="'+i+':1" aria-label="Aumentar quantidade" title="Aumentar quantidade"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg></button><button class="lk" data-rm="'+i+'">Remover</button></div></div><b>'+money(p.p*l.q)+'</b></div>'}).join('')+
- '<div class="sum"><div><span>Subtotal estimado</span><b>'+money(tot())+'</b></div><div><span>Entrega</span><span>A combinar</span></div><div class="ipz-wa-contact"><label for="ipz-order-name">Nome (opcional)</label><input id="ipz-order-name" type="text" autocomplete="name" maxlength="120" placeholder="Como te devemos identificar?"><label for="ipz-order-phone">Telefone (opcional)</label><input id="ipz-order-phone" type="tel" autocomplete="tel" placeholder="+258 84 123 4567"></div><p class="ipz-wa-note">Ao continuar, a lista fica registada no painel Admin como <b>pedido por confirmar</b>. Depois abre-se o WhatsApp para enviares a mensagem. Ainda não é uma compra paga ou concluída.</p><button type="button" class="btn ipz-wa-send" data-wa-submit="1">Enviar lista pelo WhatsApp ↗</button><p id="ipz-wa-feedback" role="status" aria-live="polite"></p><a class="btn bo" href="#loja">Continuar a escolher</a></div>';
+ '<div class="sum"><div><span>Subtotal estimado</span><b>'+money(tot())+'</b></div><div><span>Entrega</span><span>A combinar</span></div><div class="ipz-wa-contact"><label for="ipz-order-name">Nome (opcional)</label><input id="ipz-order-name" type="text" autocomplete="name" maxlength="120" placeholder="Como te devemos identificar?"><label for="ipz-order-phone">Telefone (opcional)</label><input id="ipz-order-phone" type="tel" autocomplete="tel" placeholder="+258 84 123 4567"></div><p class="ipz-wa-note">Ao continuar, a lista fica registada como <b>pedido por confirmar</b>. Depois abre-se o WhatsApp para enviares a mensagem. Ainda não é uma compra paga ou concluída.</p><button type="button" class="btn ipz-wa-send" data-wa-submit="1">Enviar lista pelo WhatsApp ↗</button><p id="ipz-wa-feedback" role="status" aria-live="polite"></p><a class="btn bo" href="#loja">Continuar a escolher</a></div>';
 }
 document.addEventListener('click',async function(e){
  var button=e.target.closest('[data-wa-submit]');if(!button||ipzOrderSaving)return;
  e.preventDefault();if(!cart.length)return;
  var number=($('#ipz-order-phone')||{}).value||'',name=($('#ipz-order-name')||{}).value||'';
  if(number&&!/^(?:\+?258)?8\d{8}$/.test(number.replace(/[\s()-]/g,''))){toast('Verifica o número de telefone moçambicano.');return;}
- var sig=ipzCartSignature(),feedback=$('#ipz-wa-feedback');
+ var sig=JSON.stringify([ipzCartSignature(),name.trim(),number.trim()]),feedback=$('#ipz-wa-feedback');
  var popup=window.open('about:blank','_blank');if(popup){popup.document.title='A preparar pedido';popup.document.body.textContent='A registar o pedido na Indoor Padel Zone…';}
  ipzOrderSaving=true;button.disabled=true;button.textContent='A registar pedido…';
  try{
@@ -223,8 +213,8 @@ function updItem(col,u,rf,patch){
  return request('/api/item/'+col+'/'+encodeURIComponent(rf),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
 }
 function flat(snap){var a=[];snap.docs.forEach(function(d){((d.data()||{}).list||[]).forEach(function(o){a.push(Object.assign({},o,{_u:d.id}))})});a.sort(function(x,y){return(y.at||"")>(x.at||"")?1:-1});return a}
-function prodSnap(snap){applyCategories(snap.categories);var ids=new Set(snap.docs.map(function(d){return d.id}));PR=PR.filter(function(p){return ids.has(p.id)});snap.docs.forEach(function(d){var x=d.data(),p=gp(d.id);if(p){if(typeof x.p==="number")p.p=x.p;if(typeof x.s==="number")p.s=x.s;p.pub=x.pub!==false;p.images=Array.isArray(x.images)?x.images:[];p.n=x.n||p.n;p.c=Number.isInteger(x.c)?x.c:p.c;p.categoryVersion=x.categoryVersion||2;p.colors=x.colors||[];}else {PR.push({id:d.id,c:x.c,t:CT[x.c]||"racket",col:x.col||"#1673B8",n:x.n,p:x.p,s:x.s,pub:x.pub!==false,images:Array.isArray(x.images)?x.images:[],categoryVersion:x.categoryVersion||2,colors:x.colors||[]})}});
-var cartCount=cart.length;cart=cart.filter(function(l){var p=gp(l.id);return p&&p.pub!==false});cc();cats();list();hf();if($("#v-produto").classList.contains("on")){var id=location.hash.slice(9);if(ps.id===id&&gp(id)&&gp(id).pub!==false)drawP();else prod(id)}if(cartCount!==cart.length&&$("#v-carrinho").classList.contains("on"))cartView();admRefresh()}
+function prodSnap(snap){catalogReady=true;catalogFailed=false;applyCategories(snap.categories);var ids=new Set(snap.docs.map(function(d){return d.id}));PR=PR.filter(function(p){return ids.has(p.id)});snap.docs.forEach(function(d){var x=d.data(),p=gp(d.id);if(p){if(typeof x.p==="number")p.p=x.p;if(typeof x.s==="number")p.s=x.s;p.pub=x.pub!==false;p.images=Array.isArray(x.images)?x.images:[];p.n=x.n||p.n;p.c=Number.isInteger(x.c)?x.c:p.c;p.categoryVersion=x.categoryVersion||2;p.colors=x.colors||[];}else {PR.push({id:d.id,c:x.c,t:CT[x.c]||"racket",col:x.col||"#1673B8",n:x.n,p:x.p,s:x.s,pub:x.pub!==false,images:Array.isArray(x.images)?x.images:[],categoryVersion:x.categoryVersion||2,colors:x.colors||[]})}});
+var oldCart=JSON.stringify(cart),used=Object.create(null);if(!ADMIN_PAGE)cart=cart.filter(function(l){var p=gp(l.id);if(!p||p.pub===false||p.s<=0|| (colorsOf(p).length? !colorsOf(p).includes(l.color):!!l.color)|| (SZ[p.c]?!SZ[p.c].includes(l.sz):!!l.sz))return false;var left=p.s-(used[l.id]||0);if(left<=0)return false;l.q=Math.min(l.q,left);used[l.id]=(used[l.id]||0)+l.q;return true});cc();cats();list();hf();if($("#v-produto").classList.contains("on")){var id=location.hash.slice(9);if(ps.id===id&&gp(id)&&gp(id).pub!==false){var p=gp(id);if(!colorsOf(p).includes(ps.color))ps.color="";if(!SZ[p.c]||!SZ[p.c].includes(ps.sz))ps.sz=null;ps.q=Math.max(1,Math.min(ps.q,p.s));drawP()}else prod(id)}if($("#v-carrinho").classList.contains("on")&&!ipzOrderSaving){var name=$("#ipz-order-name")?.value,phone=$("#ipz-order-phone")?.value;cartView();if($("#ipz-order-name"))$("#ipz-order-name").value=name||"";if($("#ipz-order-phone"))$("#ipz-order-phone").value=phone||"";}if(oldCart!==JSON.stringify(cart)&&!ADMIN_PAGE)toast("Carrinho actualizado conforme a disponibilidade.");admRefresh()}
 function stockSet(id,fn){var p=gp(id);if(!p)return Promise.resolve();var ref=DB.collection("products").doc(id);return ref.get().then(function(s){var b=s.exists?s.data():{p:p.p,s:p.s,pub:true};return ref.set(Object.assign({},b,{s:Math.max(0,fn(typeof b.s==="number"?b.s:p.s))}))})}
 function applyStock(){if(REMOTE||busy||!IS_ADM)return;var o=ORD.filter(function(x){return!x.ap&&x.st!=="Cancelado"})[0];if(!o)return;busy=true;var ch=Promise.resolve();
 o.items.forEach(function(it){ch=ch.then(function(){return stockSet(it.id,function(c){return c-it.q})})});
@@ -232,19 +222,20 @@ ch.then(function(){return updItem("orders",o._u,o.ref,{ap:true})}).then(function
 var IPZ_ADMIN_UNSUB=[];
 function subAdm(){IPZ_ADMIN_UNSUB.forEach(function(stop){stop()});IPZ_ADMIN_UNSUB=[];["orders","bookings","messages"].filter(function(c){return can(c+".view")}).forEach(function(c){IPZ_ADMIN_UNSUB.push(DB.collection(c).onSnapshot(function(snap){var a=flat(snap);if(c==="orders"){ORD=a;applyStock()}else if(c==="bookings")BKG=a;else MSG=a;admRefresh()},function(){}) )})}
 // Cliente da API partilhada. A leitura de dados privados exige sessão admin.
-function request(url,opts){return fetch(url,Object.assign({credentials:'same-origin'},opts||{})).then(async function(r){var j=await r.json();if(!r.ok)throw Error(j.error||'Erro da API');return j})}
+function request(url,opts){return fetch(url,Object.assign({credentials:'same-origin'},opts||{})).then(async function(r){var j;try{j=await r.json()}catch(e){throw Error('Servidor temporariamente indisponível. Tenta novamente.')}if(!r.ok)throw Error(j.error||'Erro da API');return j},function(){throw Error('Sem ligação ao servidor. Tenta novamente.')})}
 function remoteDB(){return {collection:function(c){return{
  doc:function(id){return{
   get:function(){return request('/api/doc/'+c+'/'+encodeURIComponent(id)).then(function(v){return{exists:v.exists,data:function(){return v.data}}})},
   set:function(value){return request('/api/doc/'+c+'/'+encodeURIComponent(id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
  }},
- onSnapshot:function(fn){var active=true,previous='';function poll(){if(!active)return;request('/api/snapshot/'+c).then(function(v){var key=JSON.stringify([v.docs,v.categories]);if(key===previous)return;previous=key;fn({categories:v.categories,docs:v.docs.map(function(o){return{id:o.id,data:function(){return o.data}}})})}).catch(function(e){console.warn('Sincronização '+c,e.message)})}poll();var timer=setInterval(poll,12000);return function(){active=false;clearInterval(timer)}}
+ onSnapshot:function(fn){var active=true,previous='',busyPoll=false;function poll(){if(!active||busyPoll)return;busyPoll=true;var url=c==='products'&&ADMIN_PAGE&&can('products.view')?'/api/admin/products/snapshot':'/api/snapshot/'+c;request(url).then(function(v){if(!active)return;var key=JSON.stringify([v.docs,v.categories]);if(key===previous)return;previous=key;fn({categories:v.categories,docs:v.docs.map(function(o){return{id:o.id,data:function(){return o.data}}})})}).catch(function(e){if(!active)return;console.warn('Sincronização '+c,e.message);if(c==='products'&&!catalogReady){catalogFailed=true;list()}}).finally(function(){busyPoll=false})}poll();var timer=setInterval(poll,12000);return function(){active=false;clearInterval(timer)}}
 }}}}
+var stopCatalog=null;function refreshCatalog(){if(stopCatalog)stopCatalog();stopCatalog=DB.collection('products').onSnapshot(prodSnap)}
 function beginData(){DB=remoteDB();UID='local';CW=true;READY=true;
- DB.collection('products').onSnapshot(prodSnap);if(IS_ADM)subAdm();admRenderIfNeeded()}
+ refreshCatalog();if(IS_ADM)subAdm();admRenderIfNeeded()}
 function admRenderIfNeeded(){if(document.body.classList.contains('adm'))admRender(true)}
 function initData(){if(!ADMIN_PAGE){REMOTE=true;applySession({admin:false});beginData();return;}request('/api/session').then(function(v){REMOTE=true;applySession(v);beginData()},function(){REMOTE=true;applySession({admin:false});beginData();toast('Sem ligação ao servidor. Compras e reservas não podem ser registadas.')})}
-function loginAdmin(email,password){if(!ADMIN_PAGE)return Promise.reject(new Error("Acesso indisponível"));return request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:password})}).then(function(v){applySession(v);resetAdminData();subAdm();admRender(true)})}
+function loginAdmin(email,password){if(!ADMIN_PAGE)return Promise.reject(new Error("Acesso indisponível"));return request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:password})}).then(function(v){applySession(v);resetAdminData();refreshCatalog();subAdm();admRender(true)})}
 
 var SO=["Por processar","Em preparação","Pronto","Entregue","Cancelado"],SB=["Pendente","Confirmada","Cancelada"];
 function fd(i){var d=new Date(i);return isNaN(d)?"":d.toLocaleDateString("pt-PT")+" "+d.toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"})}
@@ -262,7 +253,7 @@ el.querySelectorAll('.ad-sb .ad-card').forEach(function(card){card.remove()});
 }
 function admRefresh(){if(document.body.classList.contains("adm")&&$("#adc")&&IS_ADM){if(AH==="admin-gerir-paineis"||AH==="admin-operacoes")return;if(AH==="admin-produtos"&&$("#npf")&&($("#npf").contains(document.activeElement)||$("#category-form")?.contains(document.activeElement)||$("#np-images").files.length||$("#np1").value||$("#category-name")?.value||$("#adc").contains(document.activeElement)&&document.activeElement.matches("input,select")))return;var nb=MSG.filter(function(m){return!m.rd}).length,l=document.querySelector('a[href="#admin-mensagens"]');if(l)l.innerHTML="<i></i>Mensagens"+(nb?'<b class="nbd">'+nb+"</b>":"");admContent()}else if(document.body.classList.contains("adm"))admRender(true)}
 function hd(t,s,x){return '<div class="ah"><div><h1>'+t+"</h1><p>"+s+"</p></div><div>"+(x||"")+"</div></div>"}
-function admContent(){var el=$("#adc"),h=AH;if(h==="admin-operacoes"){if(!can("panels.manage")){el.textContent="Acesso não autorizado";return;}window.IPZOperations.render(el);return;}if(h==='admin-gerir-paineis'){if(!can('panels.manage')){el.innerHTML='<section class="kp">Acesso não autorizado.</section>';return;}el.innerHTML='<div id="ipz-panel-manager"></div>';if(window.IPZPanelManager)window.IPZPanelManager.render();return;}if(!can(accessLink(h))){el.innerHTML='<section class="kp">Sem permissão para este painel.</section>';return;}
+function admContent(){var el=$("#adc"),h=AH;if(h==="admin-operacoes"){if(!can("panels.manage")){el.textContent="Acesso não autorizado";return;}window.IPZOperations.render(el,request,function(){return AH==="admin-operacoes"&&IS_ADM&&can("panels.manage")});return;}if(h==='admin-gerir-paineis'){if(!can('panels.manage')){el.innerHTML='<section class="kp">Acesso não autorizado.</section>';return;}el.innerHTML='<div id="ipz-panel-manager"></div>';if(window.IPZPanelManager)window.IPZPanelManager.render();return;}if(!can(accessLink(h))){el.innerHTML='<section class="kp">Sem permissão para este painel.</section>';return;}
  try{
  el.innerHTML=h==="admin-calendario"?'<section id="ipz-calendar-admin" aria-label="Calendário operacional"></section>':h==="admin-pedidos"?tbO():h==="admin-reservas"?tbB():h==="admin-produtos"?tbP():h==="admin-mensagens"?tbM():h==="admin-relatorios"?reportsPage():["admin-galeria","admin-torneios"].includes(h)?'<section id="ipz-community-admin"><h2>A carregar…</h2></section>':dash();
  if(["admin-galeria","admin-torneios"].includes(h)&&window.IPZCommunity)window.IPZCommunity.renderAdmin(h,{orders:ORD,bookings:BKG});
@@ -368,7 +359,7 @@ document.addEventListener('click',async function(e){
 });
 function tbM(){var a=MSG.filter(mt);return hd("Mensagens","Mensagens enviadas pelo formulário Fale Connosco.","")+(a.length?a.map(function(m){return '<div class="kp" style="margin-bottom:10px"><div class="kt"><span>'+E(m.n)+" · <small>"+E(m.e)+" · "+fd(m.at)+"</small></span>"+(m.rd?'<span class="cp2 b">Lida</span>':'<button class="btn" data-mr="'+E(m._u)+"|"+E(m.ref)+'" style="padding:7px 14px">Marcar como lida</button>')+"</div><p style=\"margin:8px 0 0\">"+E(m.m)+"</p></div>"}).join(""):'<div class="kp">Ainda não há mensagens.</div>')}
 function csv(){var q=function(x){return '"'+String(x==null?"":x).replace(/"/g,'""')+'"'};return["Referência;Data;Cliente;Telefone;Email;Entrega;Pagamento;Estado;Total (MT);Itens"].concat(ORD.map(function(o){return[o.ref,fd(o.at),o.cn,o.cp,o.ce,o.dl==="del"?"Entrega: "+o.a:"Levantamento",ipzPaymentLabel(o),o.st,o.total,o.items.map(function(x){return x.q+"x "+x.n+(x.sz?" ("+x.sz+")":"")+(x.color?" (Cor: "+x.color+")":"")}).join(" | ")].map(q).join(";")})).join("\r\n")}
-document.addEventListener("click",function(e){var logout=e.target.closest('[data-logout]');if(logout){request('/api/logout',{method:'POST'}).then(function(){IPZ_ADMIN_UNSUB.forEach(function(stop){stop()});IPZ_ADMIN_UNSUB=[];applySession({admin:false});resetAdminData();admRender(true)});return}var t=e.target.closest("[data-ex],[data-mr]");if(!t)return;
+document.addEventListener("click",function(e){var logout=e.target.closest('[data-logout]');if(logout){request('/api/logout',{method:'POST'}).then(function(){IPZ_ADMIN_UNSUB.forEach(function(stop){stop()});IPZ_ADMIN_UNSUB=[];applySession({admin:false});resetAdminData();PR=[];catalogReady=false;refreshCatalog();admRender(true)});return}var t=e.target.closest("[data-ex],[data-mr]");if(!t)return;
 if(t.hasAttribute("data-ex")){if(!can('reports.view')){toast('Sem permissão para exportar.');return}t.disabled=true;fetch('/api/admin/export-45-days',{credentials:'same-origin'}).then(async function(r){if(!r.ok){var j=await r.json();throw Error(j.error||'Não foi possível exportar')}return r.blob()}).then(function(blob){var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='IDPZ-relatorio-45-dias.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500)}).catch(function(e){toast(e.message)}).finally(function(){t.disabled=false})}
 else{var a=t.getAttribute("data-mr").split("|");updItem("messages",a[0],a[1],{rd:true})}});
 document.addEventListener("input",function(e){if(e.target.id==="aq"){AQ=e.target.value.trim().toLowerCase();admContent()}});
@@ -400,13 +391,13 @@ else if(t.hasAttribute("data-color")){ps.color=t.getAttribute("data-color");draw
 else if(t.hasAttribute("data-q")){var p=gp(ps.id);ps.q=Math.max(1,Math.min(p.s,ps.q+ +t.getAttribute("data-q")));drawP()}
 else if(t.hasAttribute("data-addp")){if(add(ps.id,ps.sz,ps.q,ps.color))drawP()}
 else if(t.hasAttribute("data-buy")){if(add(ps.id,ps.sz,ps.q,ps.color))location.hash="#carrinho"}
-else if(t.hasAttribute("data-cq")){var a=t.getAttribute("data-cq").split(":"),l=cart[+a[0]],pp=gp(l.id),n=0;cart.forEach(function(x){if(x.id===l.id)n+=x.q});var d=+a[1];if(d>0&&n+d>pp.s){toast("Só existem "+pp.s+" unidades em stock.");return}l.q+=d;if(l.q<1)cart.splice(+a[0],1);cc();cartView()}
+else if(t.hasAttribute("data-cq")){var a=t.getAttribute("data-cq").split(":"),l=cart[+a[0]];if(!l)return;var pp=gp(l.id),n=0;cart.forEach(function(x){if(x.id===l.id)n+=x.q});var d=+a[1];if(!pp)return;if(d>0&&n+d>pp.s){toast("Só existem "+pp.s+" unidades em stock.");return}l.q+=d;if(l.q<1)cart.splice(+a[0],1);cc();cartView()}
 else if(t.hasAttribute("data-rm")){cart.splice(+t.getAttribute("data-rm"),1);cc();cartView()}});
 document.addEventListener("input",function(e){if(e.target.id==="sq"){F.q=e.target.value.trim().toLowerCase();list()}});
 document.addEventListener("change",function(e){var t=e.target;if(t.id==="so"){F.o=t.value;list()}
 
 });
-function hf(){$("#hf").innerHTML=PR.filter(function(p){return p.s>0&&p.pub!==false}).slice(0,4).map(card).join("")}
+function hf(){if(!catalogReady){$("#hf").textContent="A carregar produtos…";return;}$("#hf").innerHTML=PR.filter(function(p){return p.s>0&&p.pub!==false}).slice(0,4).map(card).join("")}
 cats();list();hf();cc();
 $("#cf").onsubmit=function(e){e.preventDefault();var ok=1;[["n","en","Indica o teu nome."],["m","em","Escreve uma mensagem."]].forEach(function(f){var b=!$("#"+f[0]).value.trim();$("#"+f[1]).textContent=b?f[2]:"";if(b)ok=0});
 var b=!/^\S+@\S+\.\S+$/.test($("#e").value);$("#ee").textContent=b?"Indica um email válido.":"";if(b)ok=0;
