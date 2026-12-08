@@ -38,7 +38,7 @@ if(/\[por preencher\]|PRODUTOS E PREÇOS DE EXEMPLO|\[Texto editável/.test(publ
 // V34 — regressões de rotas e interface, sem modificar dados Neon.
 const calendarClient=fs.readFileSync('admin-calendar.js','utf8');
 const calendarCSS=fs.readFileSync('admin-calendar.css','utf8');
-assert(adminPage.includes('admin-calendar.js?v=34')&&adminPage.includes('admin-calendar.css?v=34'),'O calendário não está ligado ao HTML');
+assert(adminPage.includes('admin-calendar.js?v=55')&&adminPage.includes('admin-calendar.css?v=34'),'O calendário não está ligado ao HTML');
 assert(client.includes('admin-calendario')&&client.includes('window.IPZCalendar.render()'),'Falta navegação para Calendário');
 for(const token of ['/api/admin/calendar','ipz_court_blocks','rescheduleBooking','createCourtBlock','deleteCourtBlock','blockConflicts']){
  assert(server.includes(token),'Falta funcionalidade no servidor: '+token);
@@ -60,7 +60,7 @@ for(const token of ['data-profile-toggle','admin-gerir-paineis','profileMenu','I
 for(const token of ['ipz-profile-form','create-panel','create-user','data-delete-panel','data-delete-staff','permEditor','data-edit-toggle','data-select-profile','data-profile-tab']){
  assert(permissionsClient.includes(token),'Falta gestão de painéis/utilizadores: '+token);
 }
-assert(adminPage.includes('admin-panels.js?v=53')&&adminPage.includes('admin-panels.css?v=37'),'Os ficheiros V36 não estão ligados ao HTML');
+assert(adminPage.includes('admin-panels.js?v=55')&&adminPage.includes('admin-panels.css?v=37'),'Os ficheiros V36 não estão ligados ao HTML');
 assert(server.includes("requireAccess(s,c+'.edit')"),'As alterações de estado devem validar permissões no servidor');
 assert(server.includes("requireAccess(s,sm[1]+'.view')"),'Os dados privados devem verificar permissões');
 console.log('OK: V36 — grelha de avatares circulares, botões de rodapé, formulários de permissões e rotas protegidas.');
@@ -138,7 +138,7 @@ console.log('OK: V50 — validações de horário e pagamento; verificações es
 const ops51=fs.readFileSync('operations-v50.js','utf8');
 assert(client.includes('window.IPZOperations.render(el,request,function()'));
 assert(!/\bAH\b/.test(ops51));
-assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=54'));
+assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=55'));
 assert(server.includes("requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true)"));
 assert(server.includes(`privateCatalog?"":" AND data->>'pub' IS DISTINCT FROM 'false'"`));
 assert(client.includes('var PR=[], catalogReady=false'));
@@ -168,7 +168,7 @@ console.log('OK: V52 mobile navigation assets, permission-aware links and app sh
 assert(server.includes("requireAccess(s,'sales.create');return json(res,201"));
 assert(server.includes("requireAccess(s,'panels.manage');const b=await parse(req);const target="));
 assert(server.includes("user?.password_hash?verifyPassword"));
-assert(adminPage.includes('admin-sales.js?v=54')&&!html.includes('admin-sales.js'));
+assert(adminPage.includes('admin-sales.js?v=55')&&!html.includes('admin-sales.js'));
 const saleCode=server.slice(server.indexOf('const saleSizes='),server.indexOf('async function submitWhatsAppOrder'))+';physicalSale';
 let stock53=3,orders53=[],audit53=0;
 const sale53=v50vm.runInNewContext(saleCode,{cut:(v,n)=>String(v??'').trim().slice(0,n),bad:(m)=>{throw Error(m)},phoneValid:()=>true,normalizePhone:x=>x,ref:()=> 'PED-TEST',tx:async fn=>{let pending=stock53;const result=await fn({query:async(sql,args)=>{if(sql.includes('SELECT data FROM ipz_orders'))return {rows:orders53.map(data=>({data}))};if(sql.includes('SELECT data FROM ipz_products'))return {rows:[{data:{id:'P1',n:'Raquete',p:100,s:stock53,c:0,colors:[]}}]};if(sql.startsWith('UPDATE ipz_products'))pending=JSON.parse(args[1]).s;if(sql.startsWith('INSERT INTO ipz_orders'))orders53.push(JSON.parse(args[1]));if(sql.startsWith('INSERT INTO ipz_audit_log'))audit53++;return {rows:[]};}});stock53=pending;return result;}});
@@ -178,3 +178,24 @@ const v54=v50vm.runInNewContext(server.slice(server.indexOf('const saleSizes='),
 const p54={n:'Teste',s:5,sizes:['42','43'],colors:['Preto'],variants:v54.normalizeVariants([{sz:'42',color:'Preto',q:2},{sz:'43',color:'Preto',q:3}])};
 assert.equal(v54.variantStock(p54,{sz:'42',color:'Preto'}),2);assert.throws(()=>v54.moveStock(p54,{sz:'42',color:'Preto'},-3));v54.moveStock(p54,{sz:'42',color:'Preto'},-2);assert.equal(p54.s,3);v54.moveStock(p54,{sz:'42',color:'Preto'},1);assert.equal(p54.s,4);assert.throws(()=>v54.normalizeVariants([{sz:'42',color:'Preto',q:1},{sz:'42',color:'preto',q:1}]));
 const cycle54=v50vm.runInNewContext(server.slice(server.indexOf('const MONTH_ZONE='),server.indexOf('async function excelReport'))+';({cycleParts,monthlyWindow})');assert.equal(cycle54.cycleParts(new Date('2026-12-14T21:59:59Z')).month,11);assert.equal(cycle54.cycleParts(new Date('2026-12-14T22:00:00Z')).month,12);assert.equal(cycle54.monthlyWindow(2026,12).end.toISOString(),'2027-01-14T22:00:00.000Z');assert(client.includes('ORD.filter(ipzCreatedThisMonth)')&&client.includes('BKG.filter(ipzCreatedThisMonth)'));assert(server.includes("requireAccess(s,'panels.manage');const b=await parse(req);if(typeof b.price"));assert(client.includes('258863987584'));console.log('OK: V54 — variantes, movimentos de stock isolados, fronteira mensal de Maputo e rotas estáticas.');
+
+// V55 — exercise real promise lifecycle, including background and failures.
+const motionSrc=fs.readFileSync('motion-v55.js','utf8');
+for(const page of [html,adminPage]){assert(page.indexOf('motion-v55.js')<page.indexOf('script.js?v=55'));assert(page.includes('motion-v55.css'));}
+assert(fs.readFileSync('motion-v55.css','utf8').includes('prefers-reduced-motion'));
+assert(client.includes("request(url,undefined,previous!=='')"));
+(async()=>{
+ const queue=[];
+ const win={fetch:()=>new Promise((resolve,reject)=>queue.push({resolve,reject})),document:{body:null,readyState:'loading',addEventListener(){},querySelector(){return null}},location:{href:'https://idpz.test/admin.html',origin:'https://idpz.test'},matchMedia:()=>({matches:false}),addEventListener(){}};
+ v50vm.runInNewContext(motionSrc,{window:win,URL,setTimeout,clearTimeout,Date,Promise,queueMicrotask});
+ const motion=win.IPZMotion;
+ const a=motion.fetch('/api/login',{method:'POST'}),b=motion.fetch('/api/admin/physical-sale',{method:'POST'}),poll=motion.fetch('/api/snapshot/products',{},true);
+ assert.equal(motion.pending,2);
+ queue[0].resolve(new Response('{"ok":true}'));const res=await a;assert.equal(motion.pending,2);assert.equal((await res.json()).ok,true);assert.equal(motion.pending,1);
+ queue[1].reject(Error('network'));await assert.rejects(b,/network/);assert.equal(motion.pending,0);
+ queue[2].resolve(new Response('{}'));await poll;assert.equal(motion.pending,0);
+ const error=motion.fetch('/api/admin/password',{method:'POST'});queue[3].resolve(new Response('bad json',{status:500}));const badResponse=await error;assert.equal(badResponse.status,500);await assert.rejects(badResponse.json());assert.equal(motion.pending,0);
+ const report=motion.fetch('/api/admin/reports/export');queue[4].resolve(new Response('excel'));assert.equal(await (await (await report).blob()).text(),'excel');assert.equal(motion.pending,0);
+ await assert.rejects(motion.run('Local',async()=>{throw Error('local');}),/local/);assert.equal(motion.pending,0);
+ console.log('OK: V55 — pedidos concorrentes, leitura do corpo, falha de rede, JSON inválido, exportação, processamento local e polling silencioso.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
