@@ -38,7 +38,7 @@ if(/\[por preencher\]|PRODUTOS E PREÇOS DE EXEMPLO|\[Texto editável/.test(publ
 // V34 — regressões de rotas e interface, sem modificar dados Neon.
 const calendarClient=fs.readFileSync('admin-calendar.js','utf8');
 const calendarCSS=fs.readFileSync('admin-calendar.css','utf8');
-assert(adminPage.includes('admin-calendar.js?v=55')&&adminPage.includes('admin-calendar.css?v=34'),'O calendário não está ligado ao HTML');
+assert(adminPage.includes('admin-calendar.js?v=56')&&adminPage.includes('admin-calendar.css?v=34'),'O calendário não está ligado ao HTML');
 assert(client.includes('admin-calendario')&&client.includes('window.IPZCalendar.render()'),'Falta navegação para Calendário');
 for(const token of ['/api/admin/calendar','ipz_court_blocks','rescheduleBooking','createCourtBlock','deleteCourtBlock','blockConflicts']){
  assert(server.includes(token),'Falta funcionalidade no servidor: '+token);
@@ -87,7 +87,7 @@ assert(community.includes('ipz-tournament-cover')&&community.includes('data-tour
 console.log('OK: V38 — galeria editorial, capas de torneios e criação restrita aos painéis.');
 // V47: static regression checks for catalog removal and unified admin styles.
 const unified=fs.readFileSync('admin-unified.css','utf8');
-assert(adminPage.includes('admin-unified.css?v=54'));
+assert(adminPage.includes('admin-unified.css?v=56'));
 assert(client.includes('data-delete-product'));
 assert(client.includes("method:'DELETE'"));
 assert(server.includes("requireAccess(s,'products.edit')"));
@@ -138,7 +138,7 @@ console.log('OK: V50 — validações de horário e pagamento; verificações es
 const ops51=fs.readFileSync('operations-v50.js','utf8');
 assert(client.includes('window.IPZOperations.render(el,request,function()'));
 assert(!/\bAH\b/.test(ops51));
-assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=55'));
+assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=56'));
 assert(server.includes("requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true)"));
 assert(server.includes(`privateCatalog?"":" AND data->>'pub' IS DISTINCT FROM 'false'"`));
 assert(client.includes('var PR=[], catalogReady=false'));
@@ -181,7 +181,7 @@ const cycle54=v50vm.runInNewContext(server.slice(server.indexOf('const MONTH_ZON
 
 // V55 — exercise real promise lifecycle, including background and failures.
 const motionSrc=fs.readFileSync('motion-v55.js','utf8');
-for(const page of [html,adminPage]){assert(page.indexOf('motion-v55.js')<page.indexOf('script.js?v=55'));assert(page.includes('motion-v55.css'));}
+for(const page of [html,adminPage]){assert(page.indexOf('motion-v55.js')<page.indexOf('script.js?v=56'));assert(page.includes('motion-v55.css'));}
 assert(fs.readFileSync('motion-v55.css','utf8').includes('prefers-reduced-motion'));
 assert(client.includes("request(url,undefined,previous!=='')"));
 (async()=>{
@@ -199,3 +199,9 @@ assert(client.includes("request(url,undefined,previous!=='')"));
  await assert.rejects(motion.run('Local',async()=>{throw Error('local');}),/local/);assert.equal(motion.pending,0);
  console.log('OK: V55 — pedidos concorrentes, leitura do corpo, falha de rede, JSON inválido, exportação, processamento local e polling silencioso.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+assert(server.includes('CREATE TABLE IF NOT EXISTS ipz_notifications'));
+assert(server.includes('scope=ANY($1::text[])')&&server.includes('/api/admin/customer-history'));
+assert(server.includes('/api/admin/whatsapp-number')&&server.includes('whatsappNumber:await whatsappNumber()'));
+assert(fs.readFileSync('script.js','utf8').includes('data-current-state')&&fs.readFileSync('script.js','utf8').includes('/api/admin/notifications?limit=5'));
+assert(fs.readFileSync('operations-v50.js','utf8').includes('/api/admin/customer-history'));
+console.log('OK: V56 — verificações estáticas de notificações, histórico, estados e WhatsApp.');
