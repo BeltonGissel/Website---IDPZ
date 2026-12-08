@@ -48,12 +48,17 @@ body.adm #adc .ipz-category-form p{color:#a32432;margin-top:6px;}
 /* V56: grouped navigation, notification centre and current states */
 body.adm .ad-main .ipz-profile-popover{width:min(360px,calc(100vw - 32px));max-height:min(75dvh,620px);overflow:auto;box-sizing:border-box}
 .ipz-notice-menu{padding:10px;border-top:1px solid #dce4e4}.ipz-notice-menu strong{font-size:.8rem}.ipz-notice-menu details,.ops-content details{border-bottom:1px solid #dce4e4;padding:10px 0;overflow-wrap:anywhere}.ipz-notice-menu summary,.ops-content details summary{cursor:pointer;font-weight:600;font-size:.85rem}.ipz-notice-menu p,.ops-content details p{white-space:pre-wrap;font-size:.8rem}.ipz-client-history{width:min(650px,92vw);max-height:85dvh;overflow:auto;border:1px solid #dce4e4;border-radius:20px;padding:20px;background:white;color:#12212b}.ipz-client-history::backdrop{background:#12212b80}.ipz-client-history section{padding:12px 0;border-bottom:1px solid #dce4e4}.ipz-client-history h3{font-size:1rem}
-body.adm .ad-main .ipz-state-buttons button.ipz-state-choice[data-current-state="true"]{background:#e0eaf7!important;color:#194675!important;border-color:#a9c2e0!important}
-body.adm .ad-main .ipz-state-buttons button.ipz-state-choice[data-current-state="true"]:is([data-new-state="Pendente"],[data-new-state="Por processar"]){background:#fff1ce!important;color:#805300!important;border-color:#e5c575!important}
-body.adm .ad-main .ipz-state-buttons button.ipz-state-choice[data-current-state="true"]:is([data-new-state="Confirmada"],[data-new-state="Entregue"]){background:#dff2df!important;color:#175b32!important;border-color:#90c99d!important}
-body.adm .ad-main .ipz-state-buttons button.ipz-state-choice[data-current-state="true"]:is([data-new-state="Cancelada"],[data-new-state="Cancelado"]){background:#fce1e1!important;color:#982d32!important;border-color:#e3aaaa!important}
-body.adm .ad-main .ipz-state-buttons button.ipz-state-choice.is-selected[data-current-state="false"]{outline:2px solid #91b000!important;outline-offset:2px}
-body.adm .ad-main .ipz-state-buttons button.ipz-state-choice[data-current-state="true"][data-new-state="Pronto"]{background:#dff6ee!important;color:#12634c!important;border-color:#8ccbb9!important}
-body.adm .ipz-cal-state-buttons button[data-current-state="true"][data-value="Pendente"]{background:#fff1ce!important;color:#805300!important;border-color:#e5c575!important}
-body.adm .ipz-cal-state-buttons button[data-current-state="true"][data-value="Confirmada"]{background:#dff2df!important;color:#175b32!important;border-color:#90c99d!important}
-body.adm .ipz-cal-state-buttons button[data-current-state="true"][data-value="Cancelada"]{background:#fce1e1!important;color:#982d32!important;border-color:#e3aaaa!important}
+
+/* V57: single selection palette; override legacy important button rules.
+   aria-pressed is the selected option, including an unsaved draft. */
+body.adm :is(#adm,#adc,.ipz-cal-modal) :is(.ipz-status-toolbar,.ipz-state-buttons,.ipz-cal-state-buttons,.ipz-cal-toolbar,.ops-tabs,.ipz-selector-tabs) button[aria-pressed="false"] {
+ background:#fff!important; border-color:#dfe7e8!important; color:#12212b!important; box-shadow:none!important;
+}
+body.adm :is(#adm,#adc,.ipz-cal-modal) :is(.ipz-status-toolbar,.ipz-state-buttons,.ipz-cal-state-buttons,.ipz-cal-toolbar,.ops-tabs,.ipz-selector-tabs) button[aria-pressed="true"],
+body.adm :is(#adm,#adc,.ipz-cal-modal) :is(.ipz-status-toolbar,.ipz-state-buttons,.ipz-cal-state-buttons,.ipz-cal-toolbar,.ops-tabs,.ipz-selector-tabs) button[aria-pressed="true"]:hover {
+ background:#CFF902!important; border-color:#CFF902!important; color:#142015!important; box-shadow:none!important;
+}
+/* Keep the saved option identifiable when another option is drafted. */
+body.adm :is(#adm,#adc,.ipz-cal-modal) :is(.ipz-state-buttons,.ipz-cal-state-buttons) button[data-current-state="true"][aria-pressed="false"] {
+ border:2px dashed #647581!important;
+}
