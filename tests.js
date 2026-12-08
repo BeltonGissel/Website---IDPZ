@@ -60,7 +60,7 @@ for(const token of ['data-profile-toggle','admin-gerir-paineis','profileMenu','I
 for(const token of ['ipz-profile-form','create-panel','create-user','data-delete-panel','data-delete-staff','permEditor','data-edit-toggle','data-select-profile','data-profile-tab']){
  assert(permissionsClient.includes(token),'Falta gestão de painéis/utilizadores: '+token);
 }
-assert(adminPage.includes('admin-panels.js?v=37')&&adminPage.includes('admin-panels.css?v=37'),'Os ficheiros V36 não estão ligados ao HTML');
+assert(adminPage.includes('admin-panels.js?v=53')&&adminPage.includes('admin-panels.css?v=37'),'Os ficheiros V36 não estão ligados ao HTML');
 assert(server.includes("requireAccess(s,c+'.edit')"),'As alterações de estado devem validar permissões no servidor');
 assert(server.includes("requireAccess(s,sm[1]+'.view')"),'Os dados privados devem verificar permissões');
 console.log('OK: V36 — grelha de avatares circulares, botões de rodapé, formulários de permissões e rotas protegidas.');
@@ -138,7 +138,7 @@ console.log('OK: V50 — validações de horário e pagamento; verificações es
 const ops51=fs.readFileSync('operations-v50.js','utf8');
 assert(client.includes('window.IPZOperations.render(el,request,function()'));
 assert(!/\bAH\b/.test(ops51));
-assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=51'));
+assert(adminPage.indexOf('operations-v50.js')<adminPage.indexOf('script.js?v=53'));
 assert(server.includes("requireAccess(s,'products.view');return json(res,200,{docs:await snapshot('products',true)"));
 assert(server.includes(`privateCatalog?"":" AND data->>'pub' IS DISTINCT FROM 'false'"`));
 assert(client.includes('var PR=[], catalogReady=false'));
@@ -153,3 +153,23 @@ assert(server.includes('futureSlot(date,start)?courts.filter'));
 const sql51=[];
 const snapshot51=v50vm.runInNewContext(server.slice(server.indexOf('async function snapshot('),server.indexOf('async function getDoc('))+';snapshot',{recordTables:{products:'ipz_products'},pool:{query:async sql=>{sql51.push(sql);return {rows:[]}}},publicProduct:x=>x});
 (async()=>{await snapshot51('products');await snapshot51('products',true);assert(sql51[0].includes("data->>'pub' IS DISTINCT FROM 'false'"));assert(!sql51[1].includes("data->>'pub'"));assert(sql51.every(x=>x.includes("data->>'deleted' IS DISTINCT FROM 'true'")));console.log('OK: V51 — catálogo público/privado (SQL simulado), integração Operações e regressões estáticas.');})().catch(e=>{console.error(e);process.exitCode=1});
+
+// V52: mobile navigation, assets restricted to admin entry.
+const mobileJS=fs.readFileSync('admin-mobile.js','utf8');
+const mobileCSS=fs.readFileSync('admin-mobile.css','utf8');
+assert(adminPage.includes('admin-mobile.js?v=53')&&adminPage.includes('admin-mobile.css?v=53'));
+assert(!html.includes('admin-mobile.js')&&!html.includes('admin-mobile.css'));
+assert(mobileJS.includes("['admin','Home','home']")&&mobileJS.includes('showModal()'));
+assert(mobileJS.includes("links.some(a=>a.getAttribute('href')===href)"));
+assert(mobileCSS.includes('repeat(5,minmax(0,1fr))')&&mobileCSS.includes('safe-area-inset-bottom'));
+console.log('OK: V52 mobile navigation assets, permission-aware links and app shell.');
+
+// V53: actual sale function with transaction mock; authentication/stock guards.
+assert(server.includes("requireAccess(s,'sales.create');return json(res,201"));
+assert(server.includes("requireAccess(s,'panels.manage');const b=await parse(req);const target="));
+assert(server.includes("user?.password_hash?verifyPassword"));
+assert(adminPage.includes('admin-sales.js?v=53')&&!html.includes('admin-sales.js'));
+const saleCode=server.slice(server.indexOf('const saleSizes='),server.indexOf('async function submitWhatsAppOrder'))+';physicalSale';
+let stock53=3,orders53=[],audit53=0;
+const sale53=v50vm.runInNewContext(saleCode,{cut:(v,n)=>String(v??'').trim().slice(0,n),bad:(m)=>{throw Error(m)},phoneValid:()=>true,normalizePhone:x=>x,ref:()=> 'PED-TEST',tx:async fn=>{let pending=stock53;const result=await fn({query:async(sql,args)=>{if(sql.includes('SELECT data FROM ipz_orders'))return {rows:orders53.map(data=>({data}))};if(sql.includes('SELECT data FROM ipz_products'))return {rows:[{data:{id:'P1',n:'Raquete',p:100,s:stock53,c:0,colors:[]}}]};if(sql.startsWith('UPDATE ipz_products'))pending=JSON.parse(args[1]).s;if(sql.startsWith('INSERT INTO ipz_orders'))orders53.push(JSON.parse(args[1]));if(sql.startsWith('INSERT INTO ipz_audit_log'))audit53++;return {rows:[]};}});stock53=pending;return result;}});
+(async()=>{const input={requestId:'12345678-1234-1234-1234-123456789012',method:'cash',items:[{id:'P1',q:2,sz:'',color:''}]},actor={email:'test@idpz.com',role:'admin'};const result=await sale53(input,actor);assert.equal(result.total,200);assert.equal(result.manualReceived,200);assert.equal(stock53,1);await sale53(input,actor);assert.equal(stock53,1);assert.equal(orders53.length,1);assert.equal(audit53,1);orders53=[];await assert.rejects(()=>sale53({...input,items:[{id:'P1',q:2}]},actor),/Stock insuficiente/);assert.equal(stock53,1);console.log('OK: V53 — venda simulada, stock, pagamento, repetição e permissões estáticas.');})().catch(e=>{console.error(e);process.exitCode=1});
